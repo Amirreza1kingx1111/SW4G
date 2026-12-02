@@ -183,7 +183,7 @@ async function createTicket(body, env) {
   try {
     const auth = await requireChannel(body.initData,env);
     if (!auth.isMember) return fail("channel_membership_required",403);
-    const recent = await first(env.DB.prepare("SELECT count(*) AS total FROM support_tickets WHERE telegram_user_id=? AND created_at >= datetime('now','-1 hour')").bind(auth.user.id));
+    const recent = await first(env.DB.prepare("SELECT count(*) AS total FROM support_tickets WHERE telegram_user_id=? AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(auth.user.id));
     if (Number(recent.total) >= 3) return fail("ticket_rate_limit",429);
     const code = "SW4G-" + crypto.randomUUID().replace(/-/g,"").slice(0,8).toUpperCase();
     const result = await run(env.DB.prepare("INSERT INTO support_tickets (ticket_code,telegram_user_id,telegram_username,subject,message) VALUES (?,?,?,?,?)").bind(code,auth.user.id,auth.user.username,subject,message));
@@ -320,24 +320,20 @@ async function webhook(request, env) {
     }
     if (update.pre_checkout_query) {
       const q = update.pre_checkout_query;
-      const order = await first(env.DB.prepare("SELECT order_ref FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency=? AND telegram_user_id=? LIMIT 1").bind(q.invoice_payload,Number(q.total_amount),q.currency,String(q.from && q.from.id || "")));
-      const valid = q.currency === "XTR" && !!order;
-      await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerPreCheckoutQuery",{pre_checkout_query_id:q.id,ok:valid,...(valid?{}:{error_message:"این سفارش معتبر یا آماده پرداخت نیست. لطفاً دوباره تلاش کنید."})});
-    }
-    const payment = update.message && update.message.successful_payment;
-    if (payment) {
-      if (payment.currency !== "XTR") throw new Error("unexpected_payment_currency");
-      const userId = String(update.message.from && update.message.from.id || "");
-      const order = await first(env.DB.prepare("SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1").bind(payment.invoice_payload,Number(payment.total_amount),userId));
+      let order = await first(env.DB.prepare("SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1").bind(payment.invoice_payload,Number(payment.total_amount),userId));
       if (order) {
         const updated = await run(env.DB.prepare("UPDATE orders SET status='paid',telegram_payment_charge_id=?,paid_at=? WHERE order_ref=? AND status='pending'").bind(payment.telegram_payment_charge_id,dateUtc(),order.order_ref));
-        if (updated.meta.changes) {
-          const product = await first(env.DB.prepare("SELECT title_fa,delivery_mode,delivery_text FROM products WHERE id=? LIMIT 1").bind(order.product_id));
-          const instant = product && product.delivery_mode === "instant" && product.delivery_text;
-          const text = instant ? "پرداخت شما با موفقیت تأیید شد.\n\n"+product.delivery_text : "پرداخت شما با موفقیت تأیید شد.\nشماره سفارش: "+order.order_ref+"\nتیم پشتیبانی برای تکمیل سفارش پیگیری می‌کند.";
-          await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:Number(order.telegram_user_id),text});
-          await run(env.DB.prepare("UPDATE orders SET delivery_status=? WHERE order_ref=? AND delivery_status='pending'").bind(instant?"delivered":"manual_review",order.order_ref));
-        }
+        if (!updated.meta.changes) order = null;
+      }
+      if (!order) {
+        order = await first(env.DB.prepare("SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='paid' AND delivery_status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1").bind(payment.invoice_payload,Number(payment.total_amount),userId));
+      }
+      if (order) {
+        const product = await first(env.DB.prepare("SELECT title_fa,delivery_mode,delivery_text FROM products WHERE id=? LIMIT 1").bind(order.product_id));
+        const instant = product && product.delivery_mode === "instant" && product.delivery_text;
+        const text = instant ? "پرداخت شما با موفقیت تأیید شد.\\n\\n"+product.delivery_text : "پرداخت شما با موفقیت تأیید شد.\\nشماره سفارش: "+order.order_ref+"\\nتیم پشتیبانی برای تکمیل سفارش پیگیری می‌کند.";
+        await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:Number(order.telegram_user_id),text});
+        await run(env.DB.prepare("UPDATE orders SET delivery_status=? WHERE order_ref=? AND delivery_status='pending'").bind(instant?"delivered":"manual_review",order.order_ref));
       }
     }
     return json({ok:true});
