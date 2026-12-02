@@ -344,8 +344,8 @@ async function webhook(request, env) {
         const product = await first(env.DB.prepare("SELECT title_fa,delivery_mode,delivery_text FROM products WHERE id=? LIMIT 1").bind(order.product_id));
         const instant = product && product.delivery_mode === "instant" && product.delivery_text;
         const messageText = instant
-          ? "پرداخت شما با موفقیت تأیید شد.\\n\\n" + product.delivery_text
-          : "پرداخت شما با موفقیت تأیید شد.\\nشماره سفارش: " + order.order_ref + "\\nتیم پشتیبانی برای تکمیل سفارش پیگیری می‌کند.";
+          ? "پرداخت شما با موفقیت تأیید شد.\n\n" + product.delivery_text
+          : "پرداخت شما با موفقیت تأیید شد.\nشماره سفارش: " + order.order_ref + "\nتیم پشتیبانی برای تکمیل سفارش پیگیری می‌کند.";
         await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:Number(order.telegram_user_id),text:messageText});
         await run(env.DB.prepare("UPDATE orders SET delivery_status=? WHERE order_ref=? AND delivery_status='pending'").bind(instant?"delivered":"manual_review",order.order_ref));
       }
