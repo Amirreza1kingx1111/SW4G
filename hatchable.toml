@@ -1,0 +1,9 @@
+[[secret]]
+name = "TELEGRAM_BOT_TOKEN"
+required = true
+description = "Token of the SW4G Telegram bot. Add it only in the Hatchable Setup page, never in source code or chat."
+
+[[secret]]
+name = "TELEGRAM_WEBHOOK_SECRET"
+required = true
+description = "Private webhook secret used to authenticate Telegram Bot API updates."
