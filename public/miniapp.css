@@ -1,0 +1,33 @@
+:root{--pva-orange:#ff762e;--pva-bg:#0b0c0f;--pva-panel:#14171d;--pva-line:#292d35}
+html{scroll-padding-top:90px;scroll-behavior:smooth}
+body{padding-bottom:calc(76px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+button,a,[role=button]{-webkit-tap-highlight-color:transparent;outline-color:var(--pva-orange)}
+button:focus-visible,a:focus-visible,[role=button]:focus-visible{outline:2px solid var(--pva-orange)!important;outline-offset:3px}
+button:active,.primary-button:active,.outline-button:active,.product-buy:active,.miniapp-action:active,.filter-chip:active{background-color:#d85c1c!important;color:#fff!important;transform:scale(.985)}
+.miniapp-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;margin:6px 0 24px;border:1px solid var(--pva-line);border-radius:16px;background:linear-gradient(110deg,#171a20,#101216);box-shadow:0 12px 35px #0003}
+.miniapp-identity,.miniapp-tools{display:flex;align-items:center;gap:10px;min-width:0}
+.telegram-avatar-image{width:100%;height:100%;object-fit:cover;border-radius:11px}.pva-avatar{overflow:hidden;width:39px;height:39px;flex:0 0 39px;display:grid;place-items:center;border:1px solid #ff762e88;border-radius:12px;background:linear-gradient(145deg,#ff762e2b,#ff762e08);color:#ff985e;font:900 13px Arial,sans-serif;letter-spacing:-1px;box-shadow:inset 0 0 18px #ff762e12}
+.miniapp-welcome{display:flex;flex-direction:column;gap:4px;min-width:0}
+.miniapp-welcome strong{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.miniapp-welcome small{font-size:9px;color:#9298a3}
+.telegram-state{font:800 8px Arial,sans-serif;letter-spacing:1px;color:#9da3ad;border:1px solid #343943;border-radius:30px;padding:7px 9px;white-space:nowrap}
+.telegram-state.is-connected{color:#8ed7a7;border-color:#397e4d;background:#16302155}
+.miniapp-action{display:inline-flex;align-items:center;gap:6px;border:1px solid #ff762e55;border-radius:10px;background:#ff762e12;color:#f1a174;padding:9px 10px;font:700 9px var(--font);cursor:pointer;white-space:nowrap}
+.miniapp-action svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.catalog-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 17px}
+.category-filters{display:flex;align-items:center;gap:7px;overflow-x:auto;max-width:100%;padding:4px 2px 9px;scrollbar-width:none}
+.category-filters::-webkit-scrollbar{display:none}
+.filter-chip{flex:0 0 auto;border:1px solid var(--pva-line);border-radius:30px;background:#14171d;color:#aeb3bd;padding:9px 12px;font:600 10px var(--font);cursor:pointer;transition:background .18s,border-color .18s,color .18s}
+.pva-emoji{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;vertical-align:-2px;margin-inline-end:5px}.filter-chip.is-active{background:#ff762e18;border-color:#ff762e88;color:#ff9b67}
+.catalog-count{font:10px Arial,sans-serif;color:#777e89;white-space:nowrap}
+.orders-dialog{max-height:min(78vh,650px);overflow:auto}
+.orders-list{display:grid;gap:9px;max-height:55vh;overflow:auto}
+.order-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px;border:1px solid var(--pva-line);border-radius:12px;background:#0d0f13}
+.order-row-main{display:flex;flex-direction:column;gap:5px;min-width:0}
+.order-row-main strong{font-size:11px}
+.order-row-main small{font-size:9px;color:#858b95;overflow-wrap:anywhere}
+.order-row-state{font-size:9px;color:#ff9b67;white-space:nowrap}
+.pva-mark{display:inline-grid;place-items:center;width:22px;height:22px;border:1px solid #ff762e55;border-radius:7px;color:#ff9b67;font:900 8px Arial,sans-serif;letter-spacing:-.6px}
+@media(min-width:700px){.miniapp-bar{padding:14px 18px}.category-filters{flex-wrap:wrap;overflow:visible}.catalog-toolbar{align-items:flex-start}}
+@media(max-width:520px){.miniapp-bar{padding:10px;margin-bottom:18px}.telegram-state{display:none}.miniapp-action{padding:9px}.miniapp-action span{font-size:9px}.catalog-toolbar{display:block}.catalog-count{display:block;text-align:left;margin-top:3px}.filter-chip{padding:8px 10px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
