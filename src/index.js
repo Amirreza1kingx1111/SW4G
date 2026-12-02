@@ -33,7 +33,7 @@ async function verifyInitData(initData, token) {
   const supplied = params.get("hash");
   if (!supplied || !/^[a-f0-9]{64}$/i.test(supplied)) throw new Error("telegram_init_hash_invalid");
   params.delete("hash");
-  const check = Array.from(params.entries()).sort((a,b) => a[0].localeCompare(b[0])).map(([k,v]) => k + "=" + v).join("\n");
+  const check = Array.from(params.entries()).sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).map(([k,v]) => k + "=" + v).join("\n");
   const tokenKey = await crypto.subtle.importKey("raw", encoder.encode(token), { name:"HMAC", hash:"SHA-256" }, false, ["sign"]);
   const secret = await crypto.subtle.sign("HMAC", tokenKey, encoder.encode("WebAppData"));
   const dataKey = await crypto.subtle.importKey("raw", secret, { name:"HMAC", hash:"SHA-256" }, false, ["sign"]);
