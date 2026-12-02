@@ -23,7 +23,7 @@
    - `CF_ACCESS_TEAM_DOMAIN` (for example, your-team.cloudflareaccess.com)
    - `CF_ACCESS_AUD` (the Access application's AUD tag)
    - `ADMIN_EMAIL` (optional exact email allowlist)
-5. Create a Cloudflare Access self-hosted application protecting both `/admin.html` and `/api/admin/*`. Allow only the intended administrator identity. The Worker independently validates the Access JWT on admin API calls.
+5. Create two Cloudflare Access self-hosted applications on the final hostname: one protecting exactly `/admin.html`, and one protecting `/api/admin/*`. Do not put the public storefront behind Access. Allow only the intended administrator identity in both policies. The Worker independently validates the Access JWT on admin API calls.
 6. Apply D1 migrations before deploying the Worker.
 7. Deploy to a temporary Cloudflare workers.dev URL first.
 
