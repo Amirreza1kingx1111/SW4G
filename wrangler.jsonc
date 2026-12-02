@@ -12,12 +12,12 @@
     {
       "binding": "DB",
       "database_name": "sw4g-production",
-      "database_id": "REPLACE_AFTER_CREATING_D1",
+      "database_id": "a4d35ae9-8b74-4f3e-8536-9d31ab7f3141",
       "migrations_dir": "migrations-cloudflare"
     }
   ],
   "vars": {
-    "APP_URL": "https://REPLACE_WITH_CLOUDFLARE_HOST",
+    "APP_URL": "https://sw4g-store.akamirreza25.workers.dev",
     "TELEGRAM_CHANNEL": "@Lil_SW4G"
   }
 }
