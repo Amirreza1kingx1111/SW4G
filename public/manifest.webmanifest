@@ -1,0 +1,23 @@
+{
+  "id": "/",
+  "name": "SW4G Digital Universe",
+  "short_name": "SW4G",
+  "description": "فروشگاه دیجیتال اختصاصی SW4G",
+  "lang": "fa",
+  "dir": "rtl",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#0b0c0f",
+  "theme_color": "#0b0c0f",
+  "categories": ["shopping", "productivity", "entertainment"],
+  "icons": [
+    { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Store", "short_name": "Store", "url": "/#store" },
+    { "name": "Products", "short_name": "Products", "url": "/#products" }
+  ]
+}
