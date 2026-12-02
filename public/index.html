@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0c0f"><meta name="description" content="SW4G — فروشگاه دیجیتال مستقل، سریع و اختصاصی.">
+  <meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/theme.css"><link rel="stylesheet" href="/miniapp.css"><link rel="stylesheet" href="/motion.css">
+  <title>SW4G — Enter the next level</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script><script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="ambient ambient-one"></div><div class="ambient ambient-two"></div>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="SW4G home"><span class="brand-mark">SW<span>4</span>G</span><span class="brand-sub">DIGITAL UNIVERSE</span></a>
+      <div class="top-actions"><button class="icon-button" id="shareButton" type="button" aria-label="Share SW4G" title="Share"><svg viewBox="0 0 24 24"><path d="M12 16V3m0 0L7 8m5-5 5 5M5 13v7h14v-7"/></svg></button><button class="icon-button" id="fullscreenButton" type="button" aria-label="Toggle fullscreen" title="Fullscreen"><svg viewBox="0 0 24 24"><path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/></svg></button><button class="lang-switch" id="langSwitch" type="button" aria-label="Change language">EN</button><button class="icon-button" id="installButton" type="button" aria-label="Install app" hidden><svg viewBox="0 0 24 24"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 17v3h14v-3"/></svg></button></div>
+    </header>
+    <section class="miniapp-bar" aria-label="حساب تلگرام">
+      <div class="miniapp-identity"><span class="pva-avatar" id="miniAvatar">SW</span><span class="miniapp-welcome"><strong id="miniUserName">خوش آمدی به SW4G</strong><small id="miniUserMode">تجربه یکپارچه فروشگاه دیجیتال</small></span></div>
+      <div class="miniapp-tools"><span class="telegram-state" id="telegramState">WEB STORE</span><button class="miniapp-action" id="ordersButton" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/></svg><span>سفارش‌های من</span></button></div>
+    </section>
+    <main>
+      <section class="hero">
+        <div class="hero-copy"><div class="eyebrow"><span class="pulse-dot"></span><span data-i18n="eyebrow">نسل تازه‌ای از فروشگاه دیجیتال</span></div>
+          <h1><span data-i18n="heroLineOne">وارد سطح</span><br><em data-i18n="heroLineTwo">بعدی شو.</em></h1>
+          <p data-i18n="heroDescription">محصولات اختصاصی، تجربه سریع و دسترسی ساده. همه‌چیز در یک فضای دیجیتال یکپارچه.</p>
+          <div class="hero-actions"><a class="primary-button" href="#store"><span data-i18n="explore">کشف فروشگاه</span><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a><a class="text-link" href="https://t.me/Lil_SW4G" target="_blank" rel="noopener"><span data-i18n="channel">کانال SW4G</span><span class="link-arrow">↗</span></a></div>
+        </div>
+        <div class="hero-art"><div class="orbit orbit-a"></div><div class="orbit orbit-b"></div><div class="core-card"><div class="core-top"><span>SW4G</span><span class="core-status">SYSTEM ONLINE</span></div><div class="core-symbol">SW<span>4</span>G</div><div class="core-bottom"><span>EST. 2026</span><span>01 / 04</span></div></div><span class="art-cross cross-one"></span><span class="art-cross cross-two"></span></div>
+      </section>
+      <section class="ticker"><div class="ticker-track"><span>ORIGINAL DIGITAL PRODUCTS</span><b>✳</b><span>BUILT FOR THE NEXT LEVEL</span><b>✳</b><span>SW4G EXCLUSIVE</span><b>✳</b><span>ORIGINAL DIGITAL PRODUCTS</span></div></section>
+      <section class="section-block" id="store">
+        <div class="section-heading"><div><div class="section-kicker" data-i18n="storeKicker">انتخاب با توست</div><h2 data-i18n="storeTitle">فضای محصولات</h2></div><span class="section-index">01 — STORE</span></div>
+        <div class="category-grid">
+          <a class="category-card category-featured" href="#products" data-category="exclusive"><span class="category-number">01</span><div class="category-icon"><svg viewBox="0 0 48 48"><path d="M24 4 28.5 19.5 44 24l-15.5 4.5L24 44l-4.5-15.5L4 24l15.5-4.5L24 4Z"/></svg></div><div><h3 data-i18n="catExclusive">محصولات اختصاصی</h3><p data-i18n="catExclusiveDesc">ساخته‌شده در SW4G</p></div><span class="card-arrow">↗</span></a>
+          <a class="category-card" href="#products" data-category="gifts"><span class="category-number">02</span><div class="category-icon"><svg viewBox="0 0 48 48"><path d="M6 20h36v23H6zM4 13h40v8H4zM24 13v30M24 13c-13 0-15-9-8-9 5 0 8 9 8 9Zm0 0c13 0 15-9 8-9-5 0-8 9-8 9Z"/></svg></div><div><h3 data-i18n="catGifts">هدایای تلگرام</h3><p data-i18n="catGiftsDesc">دسترسی و جزئیات شفاف</p></div><span class="card-arrow">↗</span></a>
+          <a class="category-card" href="#products" data-category="software"><span class="category-number">03</span><div class="category-icon"><svg viewBox="0 0 48 48"><path d="m17 12-12 12 12 12M31 12l12 12-12 12M28 7l-8 34"/></svg></div><div><h3 data-i18n="catSoftware">ابزارهای دیجیتال</h3><p data-i18n="catSoftwareDesc">نرم‌افزار و سرویس</p></div><span class="card-arrow">↗</span></a>
+          <a class="category-card" href="#products" data-category="gaming"><span class="category-number">04</span><div class="category-icon"><svg viewBox="0 0 48 48"><path d="M14 17h20a9 9 0 0 1 8.7 11.2l-2 8A5 5 0 0 1 33 39l-6-6h-6l-6 6a5 5 0 0 1-7.7-2.8l-2-8A9 9 0 0 1 14 17Z"/><path d="M15 23v8m-4-4h8m12-2h.1m5 5h.1"/></svg></div><div><h3 data-i18n="catGaming">دنیای گیمینگ</h3><p data-i18n="catGamingDesc">محصولات مجاز و مشخص</p></div><span class="card-arrow">↗</span></a>
+        </div>
+      </section>
+      <section class="section-block products-section" id="products">
+        <div class="section-heading"><div><div class="section-kicker" data-i18n="productsKicker">ویترین منتخب</div><h2 data-i18n="productsTitle">محصولات SW4G</h2></div><span class="section-index">02 — DROPS</span></div>
+        <div class="catalog-toolbar"><div class="category-filters" id="categoryFilters" role="group" aria-label="فیلتر دسته‌بندی">
+          <button type="button" class="filter-chip is-active" data-filter="all">همه</button>
+          <button type="button" class="filter-chip" data-filter="telegram_gifts"><svg class="pva-emoji"><use href="/pva-icons.svg#pva-gift"></use></svg>گیفت تلگرام</button>
+          <button type="button" class="filter-chip" data-filter="telegram_stars"><svg class="pva-emoji"><use href="/pva-icons.svg#pva-star"></use></svg>استارز</button>
+          <button type="button" class="filter-chip" data-filter="telegram_premium"><svg class="pva-emoji"><use href="/pva-icons.svg#pva-crown"></use></svg>پرمیوم</button>
+          <button type="button" class="filter-chip" data-filter="telegram_services"><svg class="pva-emoji"><use href="/pva-icons.svg#pva-telegram"></use></svg>خدمات تلگرام</button>
+          <button type="button" class="filter-chip" data-filter="software"><svg class="pva-emoji"><use href="/pva-icons.svg#pva-code"></use></svg>نرم‌افزار</button>
+          <button type="button" class="filter-chip" data-filter="gaming"><svg class="pva-emoji"><use href="/pva-icons.svg#pva-game"></use></svg>گیمینگ</button>
+          <button type="button" class="filter-chip" data-filter="exclusive"><svg class="pva-emoji"><use href="/pva-icons.svg#pva-shield"></use></svg>اختصاصی SW4G</button>
+        </div><span class="catalog-count" id="catalogCount">۰ محصول</span></div>
+        <div id="productGrid" class="product-grid" aria-live="polite"></div><div class="product-placeholder" id="emptyProducts"><div class="placeholder-ring"><span></span></div><h3 data-i18n="comingSoon">اولین عرضه در راه است</h3><p data-i18n="comingSoonDesc">محصولات واقعی پس از ثبت مشخصات، قیمت و شرایط تحویل در این بخش نمایش داده می‌شوند.</p><a class="outline-button" href="https://t.me/Lil_SW4G" target="_blank" rel="noopener" data-i18n="followChannel">دنبال‌کردن کانال</a></div>
+      </section>
+      <section class="reward-panel"><div class="reward-copy"><div class="section-kicker" data-i18n="memberArea">باشگاه اعضا</div><h2 data-i18n="dailyTitle">هر روز، یک قدم جلوتر.</h2><p data-i18n="dailyDesc">پاداش روزانه ثابت و قوانین روشن؛ بدون گردونه پولی یا شانس‌فروشی.</p><div class="reward-status"><span class="status-dot"></span><span id="rewardStatus" data-i18n="rewardPreview">پاداش روزانه در نسخه بعد فعال می‌شود</span></div><button class="outline-button daily-claim-button" id="dailyClaimButton" type="button" data-i18n="claimDaily">دریافت امتیاز روزانه</button></div><div class="reward-visual"><div class="reward-ring"><div class="reward-ticket"><svg viewBox="0 0 48 48"><path d="M8 13h32v7a4 4 0 0 0 0 8v7H8v-7a4 4 0 0 0 0-8v-7Z"/><path d="M25 15v4m0 5v4m0 5v1"/></svg></div></div></div></section>
+      <section class="support-strip" id="support"><div><div class="section-kicker" data-i18n="supportKicker">پشتیبانی انسانی</div><h2 data-i18n="supportTitle">سؤال داری؟ مستقیم بپرس.</h2><p data-i18n="supportDesc">پشتیبانی واقعی، پاسخ روشن و پیگیری قابل‌فهم.</p></div><div class="support-actions"><button class="primary-button" id="openTicketButton" type="button"><span data-i18n="createTicket">ثبت تیکت پشتیبانی</span><svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><a class="text-link" href="https://t.me/Lil_SW4G" target="_blank" rel="noopener"><span data-i18n="channel">کانال SW4G</span><span class="link-arrow">↗</span></a></div></section>
+    </main>
+    <footer class="footer"><a class="footer-brand" href="/">SW4G<span>®</span></a><span data-i18n="footerLine">طراحی‌شده برای تجربه‌ای بهتر.</span><a class="footer-terms" href="/terms.html">شرایط خرید</a><span class="footer-copy">© 2026 SW4G</span></footer>
+  </div>
+  <dialog class="ticket-dialog" id="ticketDialog"><form id="ticketForm"><div class="dialog-head"><div><div class="section-kicker">SW4G SUPPORT</div><h2 data-i18n="ticketDialogTitle">تیکت پشتیبانی</h2></div><button class="dialog-close" id="closeTicketButton" type="button" aria-label="Close">×</button></div><label for="ticketSubject" data-i18n="ticketSubject">موضوع</label><input id="ticketSubject" name="subject" maxlength="100" minlength="4" required><label for="ticketMessage" data-i18n="ticketMessage">توضیحات</label><textarea id="ticketMessage" name="message" rows="5" maxlength="3000" minlength="10" required></textarea><p class="dialog-note" data-i18n="ticketMembershipNote">برای ثبت تیکت، عضویت در کانال SW4G لازم است.</p><button class="primary-button dialog-submit" type="submit" data-i18n="sendTicket">ارسال تیکت</button></form></dialog>
+  <dialog class="ticket-dialog orders-dialog" id="ordersDialog"><div class="dialog-head"><div><div class="section-kicker">SW4G ACCOUNT</div><h2>سفارش‌های من</h2></div><button class="dialog-close" id="closeOrdersButton" type="button" aria-label="بستن">×</button></div><div id="ordersList" class="orders-list"><p class="dialog-note">برای مشاهده سفارش‌ها، مینی‌اپ را از داخل تلگرام باز کن.</p></div></dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <nav class="mobile-dock" aria-label="Quick navigation"><a href="#" class="dock-active"><span class="dock-home"></span><small data-i18n="navHome">خانه</small></a><a href="#store"><span class="dock-store"></span><small data-i18n="navStore">فروشگاه</small></a><a href="#products"><span class="dock-drops"></span><small data-i18n="navDrops">عرضه‌ها</small></a><a href="https://t.me/Lil_SW4G" target="_blank" rel="noopener"><span class="dock-help"></span><small data-i18n="navHelp">پشتیبانی</small></a></nav>
+</body></html>
