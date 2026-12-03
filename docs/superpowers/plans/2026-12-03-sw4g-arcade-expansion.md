@@ -82,3 +82,11 @@
 - [ ] Add private multiplayer rooms only after server-authoritative state and abuse controls are reviewed.
 - [ ] Add a genuine digital-goods catalog and compliant payment flow, separate from games.
 - [ ] Add localization, analytics with privacy minimization, monitoring, and accessibility review.
+
+## Execution status (2026-12-03)
+
+- **Task 1: complete.** The pure card engine exports deck creation, card validation, turn wrapping, and the SW4G house-rule effect map. Nine Node tests pass.
+- **Task 2: implemented, browser QA pending.** The arcade has a Persian RTL Seven Khabith practice table for one human and three basic bots, touch-friendly card controls, suit selection for Jack, and reduced-motion styling. Static contracts and the staging CI checks pass. Manual device/browser play-through remains required before calling the UI fully verified.
+- **Task 3: partially complete, remote release blocked.** The staging release-gate document is added. Disposable local D1 migrations and Wrangler dry-run pass. Remote D1 detail/query still return 404/7404 while list metadata reports zero tables; do not deploy.
+- **Task 4: not started.** Hokm, an original UNO-like color-shedding game, private multiplayer, and digital-goods monetization remain separate future tracks.
+- **Cloudflare build control:** the auto-build trigger was renamed `DISABLED - GitHub Actions only` and its branch include filter changed to a non-existent sentinel branch. The trigger remains visible but cannot match the staging branch.
