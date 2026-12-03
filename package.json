@@ -7,7 +7,7 @@
     "dev": "wrangler dev --config wrangler.staging.jsonc",
     "deploy:staging": "wrangler deploy --config wrangler.staging.jsonc",
     "d1:migrate:local": "wrangler d1 migrations apply sw4g-staging --local --config wrangler.staging.jsonc",
-    "typecheck": "node --check src/index.js && node --check public/app.js && node --check public/admin.js && node --check public/arcade.js",
+    "typecheck": "node --check src/index.js && node --check public/app.js && node --check public/admin.js && node --check public/arcade.js && node --check public/card-engine.js && node --check public/card-games.js",
     "verify": "node scripts/verify-cloudflare-contracts.mjs",
     "test": "node --test tests/*.test.js"
   },
