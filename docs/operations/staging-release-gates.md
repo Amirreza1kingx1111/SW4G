@@ -7,8 +7,8 @@
 ## Current state
 
 - Production Worker and production database have not been changed by this staging work.
-- The Cloudflare Worker Builds trigger is named `DISABLED - GitHub Actions only`.
-- Its branch include filter is `__sw4g_builds_disabled__`, so pushes to `cloudflare-staging-integration` do not invoke the broken `npx wrangler preview` command.
+- The Cloudflare Worker Builds configuration associated with the faulty auto-trigger was removed. The trigger list is empty and the build configuration endpoint returns the expected not-found response.
+- The deployed Worker script `sw4g` was separately listed after this operation and still exists; only its Worker Builds integration was removed, not the Worker script or deployment.
 - GitHub Actions is the only intended staging validation/deployment path. The deployment workflow remains manual.
 - Arcade includes four existing mini-games and a new local four-player Seven Khabith practice game against three basic bots.
 - Card-game rules live in `public/card-engine.js`; browser UI lives in `public/card-games.js`.
