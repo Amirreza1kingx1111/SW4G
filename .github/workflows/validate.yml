@@ -20,6 +20,6 @@ jobs:
       - name: Check Worker JavaScript syntax
         run: node --check src/index.js
       - name: Validate JSON configuration
-        run: node -e "JSON.parse(require('fs').readFileSync('package.json','utf8')); JSON.parse(require('fs').readFileSync('wrangler.jsonc','utf8'))"
+        run: node -e "for (const f of ['package.json','wrangler.jsonc','wrangler.staging.jsonc']) JSON.parse(require('fs').readFileSync(f,'utf8'))"
       - name: Verify Worker, database, admin and PWA contracts
         run: node scripts/verify-cloudflare-contracts.mjs
