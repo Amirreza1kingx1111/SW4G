@@ -84,7 +84,7 @@ try {
   else pass('SW4G card table is linked from the arcade.');
   if (!cardEngine.includes('export function createDeck') || !cardEngine.includes('export function canPlayCard') || !cardEngine.includes('export function getNextPlayer')) fail('Card engine contract is incomplete.');
   else pass('Card engine exports deterministic deck and turn helpers.');
-  if (!cardGames.includes('SW4G') || !cardGames.includes('drawFor') || !cardGames.includes('botTurn')) fail('Card game logic is incomplete.');
+  if (!cardGames.includes('function startGame') || !cardGames.includes('drawFor') || !cardGames.includes('botTurn')) fail('Card game logic is incomplete.');
   else pass('Card game includes local draw, bot, and turn logic.');
 
   const sourceFiles = walk(process.cwd()).filter(p => /\.(js|html|css|sql|toml|json|jsonc|webmanifest|md)$/.test(p));
