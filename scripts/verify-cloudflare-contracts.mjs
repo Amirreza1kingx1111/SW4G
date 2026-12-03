@@ -65,8 +65,10 @@ try {
 
   const arcadeHtml = read('public/arcade.html');
   const arcadeJs = read('public/arcade.js');
+  const cardEngine = read('public/card-engine.js');
+  const cardGames = read('public/card-games.js');
   const homeHtml = read('public/index.html');
-  for (const asset of ['public/arcade.html','public/arcade.css','public/arcade.js','public/arcade-entry.css']) {
+  for (const asset of ['public/arcade.html','public/arcade.css','public/arcade.js','public/arcade-entry.css','public/card-engine.js','public/card-games.js']) {
     try { readFileSync(join(process.cwd(), asset)); pass('Arcade asset exists: ' + asset); }
     catch { fail('Arcade asset is missing: ' + asset); }
   }
@@ -78,6 +80,12 @@ try {
   }
   if (!arcadeHtml.includes('FREE PLAY') || !arcadeHtml.includes('بدون شرط‌بندی')) fail('Arcade safety and free-play notice is missing.');
   else pass('Arcade free-play notice is present.');
+  if (!arcadeHtml.includes('id="openCardsGame"') || !arcadeHtml.includes('id="cardsDialog"') || !arcadeHtml.includes('src="/card-games.js"')) fail('Card game entry, dialog, or module link is missing.');
+  else pass('SW4G card table is linked from the arcade.');
+  if (!cardEngine.includes('export function createDeck') || !cardEngine.includes('export function canPlayCard') || !cardEngine.includes('export function getNextPlayer')) fail('Card engine contract is incomplete.');
+  else pass('Card engine exports deterministic deck and turn helpers.');
+  if (!cardGames.includes('SW4G') || !cardGames.includes('drawFor') || !cardGames.includes('botTurn')) fail('Card game logic is incomplete.');
+  else pass('Card game includes local draw, bot, and turn logic.');
 
   const sourceFiles = walk(process.cwd()).filter(p => /\.(js|html|css|sql|toml|json|jsonc|webmanifest|md)$/.test(p));
   const tokenPattern = /\b\d{8,}:[A-Za-z0-9_-]{30,}\b/;
