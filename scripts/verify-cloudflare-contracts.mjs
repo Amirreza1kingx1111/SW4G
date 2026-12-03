@@ -82,7 +82,7 @@ try {
   else pass('Arcade free-play notice is present.');
   if (!arcadeHtml.includes('id="openCardsGame"') || !arcadeHtml.includes('id="cardsDialog"') || !arcadeHtml.includes('src="/card-games.js"')) fail('Card game entry, dialog, or module link is missing.');
   else pass('SW4G card table is linked from the arcade.');
-  if (!cardEngine.includes('export function createDeck') || !cardEngine.includes('export function canPlayCard') || !cardEngine.includes('export function getNextPlayer')) fail('Card engine contract is incomplete.');
+  if (!cardEngine.includes('export function createDeck') || !cardEngine.includes('export function canPlayCard') || !cardEngine.includes('export function getNextPlayer') || !cardEngine.includes('export function getCardEffect')) fail('Card engine contract is incomplete.');
   else pass('Card engine exports deterministic deck and turn helpers.');
   if (!cardGames.includes('function startGame') || !cardGames.includes('drawFor') || !cardGames.includes('botTurn')) fail('Card game logic is incomplete.');
   else pass('Card game includes local draw, bot, and turn logic.');
