@@ -328,7 +328,7 @@ async function adminApi(path, request, env) {
     return json({tickets});
   }
   if (path === "/api/admin/telegram-status" && request.method === "GET") return await telegramStatus(request,env);\n  if (path === "/api/admin/telegram-webhook" && request.method === "POST") {
-    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) return fail("telegram_setup_required",503);
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET || !appUrl(env)) return fail("telegram_setup_required",503);
     const url = appUrl(env) + "/api/telegram/webhook";
     try {
       const configured = await telegramCall(env.TELEGRAM_BOT_TOKEN,"setWebhook",{url,secret_token:env.TELEGRAM_WEBHOOK_SECRET,allowed_updates:["message","pre_checkout_query"],drop_pending_updates:false});
