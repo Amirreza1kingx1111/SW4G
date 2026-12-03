@@ -56,7 +56,7 @@ function startGame() {
     for (let i=0; i<count; i++) {
       if (!state.drawPile.length && state.discard.length > 1) {
         const top = state.discard.pop();
-        state.drawPile = createDeck({ random:Math.random }).filter(c => !state.hands.flat().some(h => h.code===c.code) && c.code!==top.code);
+        state.drawPile = state.discard.slice(0,-1).sort(() => Math.random()-.5);
         state.discard = [top];
       }
       const card = state.drawPile.pop();
