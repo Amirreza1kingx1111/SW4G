@@ -139,7 +139,7 @@ async function telegramHealth(env) {
     return json({ ok:false, config }, 503);
   }
   try {
-    await first(env.DB.prepare("SELECT 1 AS ok"));
+    await first(env.DB.prepare("SELECT (SELECT COUNT(*) FROM telegram_updates) AS updates_total, (SELECT COUNT(*) FROM orders) AS orders_total"));
     return json({ ok:true, config, database_query:"ok" });
   } catch {
     return json({ ok:false, config, database_query:"failed" }, 503);
