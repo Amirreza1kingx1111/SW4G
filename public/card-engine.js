@@ -28,7 +28,7 @@ export function createDeck({ shuffle = true, random = Math.random } = {}) {
 
 export function canPlayCard(card, topCard, activeSuit = topCard?.suit) {
   if (!isCard(card) || !isCard(topCard) || !SUITS.includes(activeSuit)) return false;
-  return card.suit === activeSuit || String(card.rank) === String(topCard.rank);
+  return String(card.rank) === "J" || card.suit === activeSuit || String(card.rank) === String(topCard.rank);
 }
 
 export function getNextPlayer(currentIndex, direction, playerCount) {
