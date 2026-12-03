@@ -6,7 +6,7 @@
 
 ## Current state
 
-- Production Worker and production database have not been changed by this staging work.
+- The deployed production Worker script and production database were not changed. The Cloudflare Worker Builds repository integration was disconnected as a safeguard; future deployments use the protected GitHub Actions workflow.
 - The Cloudflare Worker Builds repository connection for this repository was disconnected. Its Worker build configuration is absent and its trigger list is empty.
 - The deployed Worker script `sw4g` was separately listed after disconnecting the build integration and still exists. The script itself was not deleted or replaced.
 - GitHub Actions remains connected through its own protected workflow credentials; only the Cloudflare Worker Builds integration was disconnected.
