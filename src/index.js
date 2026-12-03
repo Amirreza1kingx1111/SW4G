@@ -327,7 +327,8 @@ async function adminApi(path, request, env) {
     const tickets = await rows(status && allowed.includes(status) ? env.DB.prepare(sql).bind(status) : env.DB.prepare(sql));
     return json({tickets});
   }
-  if (path === "/api/admin/telegram-status" && request.method === "GET") return await telegramStatus(request,env);\n  if (path === "/api/admin/telegram-webhook" && request.method === "POST") {
+  if (path === "/api/admin/telegram-status" && request.method === "GET") return await telegramStatus(request,env);
+  if (path === "/api/admin/telegram-webhook" && request.method === "POST") {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET || !appUrl(env)) return fail("telegram_setup_required",503);
     const url = appUrl(env) + "/api/telegram/webhook";
     try {
@@ -410,7 +411,8 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     try {
-      if (path === "/api/catalog" && request.method === "GET") return await catalog(env);\n      if (path === "/api/telegram/health" && request.method === "GET") return await telegramHealth(env);
+      if (path === "/api/catalog" && request.method === "GET") return await catalog(env);
+      if (path === "/api/telegram/health" && request.method === "GET") return await telegramHealth(env);
       if (request.method === "OPTIONS" && path.startsWith("/api/")) return new Response(null,{status:204,headers:{"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"content-type,x-telegram-bot-api-secret-token"}});
       if (path === "/api/telegram/webhook" && request.method === "POST") return await webhook(request,env);
       if (path === "/api/telegram/membership" && request.method === "POST") return await membership(await readJson(request),env);
