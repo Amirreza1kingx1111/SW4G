@@ -1,0 +1,23 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sw4g-staging",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-02",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "sw4g-staging",
+      "database_id": "e7782f8b-fd69-42b3-adc5-dd555a89c50f",
+      "migrations_dir": "migrations-cloudflare"
+    }
+  ],
+  "vars": {
+    "APP_URL": "https://sw4g-staging.akamirreza25.workers.dev",
+    "TELEGRAM_CHANNEL": "@Lil_SW4G"
+  }
+}
