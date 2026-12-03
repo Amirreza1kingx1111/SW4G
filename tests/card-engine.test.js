@@ -38,3 +38,12 @@ test("getNextPlayer rejects invalid player state", () => {
   assert.throws(() => getNextPlayer(0, 0, 4), RangeError);
   assert.throws(() => getNextPlayer(0, 1, 1), RangeError);
 });
+
+test("jack is a wild card and can be played on any valid top card", () => {
+  assert.equal(canPlayCard({ suit: "clubs", rank: "J" }, { suit: "hearts", rank: "4" }), true);
+});
+
+test("canPlayCard rejects malformed cards and suits", () => {
+  assert.equal(canPlayCard({ suit: "stars", rank: "J" }, { suit: "hearts", rank: "4" }), false);
+  assert.equal(canPlayCard({ suit: "clubs", rank: "2" }, { suit: "hearts", rank: "4" }, "invalid"), false);
+});
