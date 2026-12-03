@@ -1,0 +1,34 @@
+name: SW4G staging validation
+
+on:
+  push:
+    branches: [cloudflare-staging-integration]
+  pull_request:
+    branches: [cloudflare-staging-integration]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sw4g-staging-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Wrangler
+        run: npm install --no-audit --no-fund
+      - name: Check Worker syntax
+        run: npm run typecheck
+      - name: Verify storefront, PWA, API and staging contracts
+        run: npm run verify
+      - name: Apply migrations to disposable local D1
+        run: npx wrangler d1 migrations apply sw4g-staging --local --config wrangler.staging.jsonc
+      - name: Validate staging Worker bundle without deploying
+        run: npx wrangler deploy --dry-run --outdir .wrangler-staging-dry-run --config wrangler.staging.jsonc

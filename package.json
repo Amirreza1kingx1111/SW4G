@@ -1,0 +1,16 @@
+{
+  "name": "sw4g-staging",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --config wrangler.staging.jsonc",
+    "deploy:staging": "wrangler deploy --config wrangler.staging.jsonc",
+    "d1:migrate:local": "wrangler d1 migrations apply sw4g-staging --local --config wrangler.staging.jsonc",
+    "typecheck": "node --check src/index.js",
+    "verify": "node scripts/verify-cloudflare-contracts.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
