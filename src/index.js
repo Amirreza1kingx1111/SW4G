@@ -7,7 +7,13 @@ function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
 }
 function fail(error, status) { return json({ error }, status); }
-function appUrl(env) { return String(env.APP_URL || "").replace(/\/$/, ""); }
+function appUrl(env) {
+  try {
+    const url = new URL(String(env.APP_URL || ""));
+    if (url.protocol !== "https:" || url.username || url.password) return "";
+    return url.origin;
+  } catch { return ""; }
+}
 async function readJson(request) {
   const length = Number(request.headers.get("content-length") || 0);
   if (length > 32_000) throw new Error("body_too_large");
@@ -122,6 +128,48 @@ async function rows(statement) { return (await statement.all()).results || []; }
 async function first(statement) { return await statement.first(); }
 async function run(statement) { return await statement.run(); }
 
+async function telegramHealth(env) {
+  const config = {
+    bot_token_configured: Boolean(env.TELEGRAM_BOT_TOKEN),
+    webhook_secret_configured: Boolean(env.TELEGRAM_WEBHOOK_SECRET),
+    app_url_valid: Boolean(appUrl(env)),
+    database_binding_present: Boolean(env.DB)
+  };
+  if (!config.bot_token_configured || !config.webhook_secret_configured || !config.app_url_valid || !config.database_binding_present) {
+    return json({ ok:false, config }, 503);
+  }
+  try {
+    await first(env.DB.prepare("SELECT 1 AS ok"));
+    return json({ ok:true, config, database_query:"ok" });
+  } catch {
+    return json({ ok:false, config, database_query:"failed" }, 503);
+  }
+}
+async function telegramStatus(request, env) {
+  const authFailure = await requireAdmin(request,env);
+  if (authFailure) return authFailure;
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET || !appUrl(env)) return fail("telegram_setup_required",503);
+  try {
+    const [bot, webhookInfo] = await Promise.all([
+      telegramCall(env.TELEGRAM_BOT_TOKEN,"getMe",{}),
+      telegramCall(env.TELEGRAM_BOT_TOKEN,"getWebhookInfo",{})
+    ]);
+    const expected = appUrl(env) + "/api/telegram/webhook";
+    return json({
+      bot:{ id:bot.id, username:bot.username, is_bot:bot.is_bot },
+      webhook:{
+        configured:Boolean(webhookInfo.url),
+        matches_expected_url:webhookInfo.url===expected,
+        url:webhookInfo.url || null,
+        pending_update_count:Number(webhookInfo.pending_update_count || 0),
+        last_error_date:webhookInfo.last_error_date || null,
+        last_error_message:webhookInfo.last_error_message || null
+      }
+    });
+  } catch {
+    return fail("telegram_status_unavailable",502);
+  }
+}
 async function catalog(env) {
   const products = await rows(env.DB.prepare("SELECT id,slug,title_fa,title_en,description_fa,description_en,category,price_stars,image_url,sort_order FROM products WHERE is_active = 1 ORDER BY sort_order ASC, created_at DESC LIMIT 100"));
   return json({ products, currency:"XTR" });
@@ -279,7 +327,7 @@ async function adminApi(path, request, env) {
     const tickets = await rows(status && allowed.includes(status) ? env.DB.prepare(sql).bind(status) : env.DB.prepare(sql));
     return json({tickets});
   }
-  if (path === "/api/admin/telegram-webhook" && request.method === "POST") {
+  if (path === "/api/admin/telegram-status" && request.method === "GET") return await telegramStatus(request,env);\n  if (path === "/api/admin/telegram-webhook" && request.method === "POST") {
     if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) return fail("telegram_setup_required",503);
     const url = appUrl(env) + "/api/telegram/webhook";
     try {
@@ -362,7 +410,7 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     try {
-      if (path === "/api/catalog" && request.method === "GET") return await catalog(env);
+      if (path === "/api/catalog" && request.method === "GET") return await catalog(env);\n      if (path === "/api/telegram/health" && request.method === "GET") return await telegramHealth(env);
       if (request.method === "OPTIONS" && path.startsWith("/api/")) return new Response(null,{status:204,headers:{"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"content-type,x-telegram-bot-api-secret-token"}});
       if (path === "/api/telegram/webhook" && request.method === "POST") return await webhook(request,env);
       if (path === "/api/telegram/membership" && request.method === "POST") return await membership(await readJson(request),env);
