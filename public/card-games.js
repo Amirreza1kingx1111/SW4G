@@ -56,7 +56,7 @@ function startGame() {
     for (let i=0; i<count; i++) {
       if (!state.drawPile.length && state.discard.length > 1) {
         const top = state.discard.pop();
-        state.drawPile = state.discard.slice(0,-1).sort(() => Math.random()-.5);
+        state.drawPile = state.discard.slice().sort(() => Math.random()-.5);
         state.discard = [top];
       }
       const card = state.drawPile.pop();
@@ -71,7 +71,7 @@ function startGame() {
 
   function chooseSuit(player) {
     const counts = Object.fromEntries(SUITS.map(s => [s, state.hands[player].filter(c => c.suit===s).length]));
-    return SUITS.sort((a,b)=>counts[b]-counts[a])[0];
+    return [...SUITS].sort((a,b)=>counts[b]-counts[a])[0];
   }
 
   function render() {
@@ -178,7 +178,7 @@ function startGame() {
     const player=state.current;
     const options=legalCards(player);
     if (options.length) {
-      const chosen=options.find(c=>c.rank==="J")||options[0];
+      const chosen=options.find(c=>c.rank!=="J")||options[0];
       play(player,chosen.code);
     } else {
       drawFor(player,1);
