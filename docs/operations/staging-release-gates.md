@@ -7,8 +7,8 @@
 ## Current state
 
 - Production Worker and production database have not been changed by this staging work.
-- The Cloudflare Worker Builds configuration associated with the faulty auto-trigger was removed. The trigger list is empty and the build configuration endpoint returns the expected not-found response.
-- The deployed Worker script `sw4g` was separately listed after this operation and still exists; only its Worker Builds integration was removed, not the Worker script or deployment.
+- The Cloudflare Worker Builds repository watch branch is now `__sw4g_builds_disabled__`; the trigger's branch filter matches only that sentinel, not `cloudflare-staging-integration`.
+- The deployed Worker script `sw4g` was separately listed after the configuration change and still exists. Its current deployed script was not deleted or replaced.
 - GitHub Actions is the only intended staging validation/deployment path. The deployment workflow remains manual.
 - Arcade includes four existing mini-games and a new local four-player Seven Khabith practice game against three basic bots.
 - Card-game rules live in `public/card-engine.js`; browser UI lives in `public/card-games.js`.
