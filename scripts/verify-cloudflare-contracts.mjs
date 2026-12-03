@@ -72,6 +72,14 @@ try {
   if (!Array.isArray(wrangler.d1_databases) || !wrangler.d1_databases.some((db) => db.binding === 'DB' && db.migrations_dir === 'migrations-cloudflare')) fail('D1 binding or migration directory is missing.');
   else pass('D1 binding and migration directory are configured.');
 
+  const staging = JSON.parse(read('wrangler.staging.jsonc'));
+  if (staging.name !== 'sw4g-staging') fail('Staging Worker must use the isolated sw4g-staging name.');
+  else pass('Staging Worker name is isolated.');
+  if (staging.main !== 'src/index.js') fail('Staging Worker entry point must remain src/index.js.');
+  if (!staging.assets || staging.assets.directory !== './public' || staging.assets.binding !== 'ASSETS') fail('Staging static asset binding is misconfigured.');
+  if (!Array.isArray(staging.d1_databases) || !staging.d1_databases.some((db) => db.binding === 'DB' && db.database_name === 'sw4g-staging' && db.database_id !== wrangler.d1_databases[0]?.database_id && db.migrations_dir === 'migrations-cloudflare')) fail('Staging D1 must use its own database ID and migration directory.');
+  else pass('Staging D1 is isolated from production.');
+
   for (const route of ['/api/catalog','/api/telegram/webhook','/api/orders/create','/api/orders/mine','/api/tickets','/api/daily-claim','/api/admin/dashboard']) {
     if (!worker.includes(route)) fail('Required Worker route is missing: ' + route);
     else pass('Worker route exists: ' + route);
