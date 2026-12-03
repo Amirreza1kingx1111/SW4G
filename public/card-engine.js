@@ -39,3 +39,11 @@ export function getNextPlayer(currentIndex, direction, playerCount) {
   }
   return (currentIndex + direction + playerCount) % playerCount;
 }
+
+export function getCardEffect(rank) {
+  if (String(rank) === "7") return "draw-two-skip";
+  if (String(rank) === "8") return "skip";
+  if (String(rank) === "10") return "reverse";
+  if (String(rank) === "J") return "choose-suit";
+  return "none";
+}
