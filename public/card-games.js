@@ -1,4 +1,4 @@
-import { createDeck, canPlayCard, getNextPlayer } from "./card-engine.js";
+import { createDeck, canPlayCard, getNextPlayer, getCardEffect } from "./card-engine.js";
 
 const dialog = document.querySelector("#cardsDialog");
 const mount = document.querySelector("#cardsMount");
@@ -118,15 +118,15 @@ function startGame() {
 
   function afterCard(player, card) {
     if (finishIfNeeded(player)) return;
-    if (card.rank==="7") {
+    if (getCardEffect(card.rank)==="draw-two-skip") {
       const target=getNextPlayer(player,state.direction,4);
       drawFor(target,2);
       state.current=getNextPlayer(target,state.direction,4);
       status.textContent="هفت خبیث! نفر بعدی ۲ کارت برداشت و نوبتش رد شد.";
-    } else if (card.rank==="8") {
+    } else if (getCardEffect(card.rank)==="skip") {
       state.current=getNextPlayer(getNextPlayer(player,state.direction,4),state.direction,4);
       status.textContent="هشت! نوبت نفر بعدی رد شد.";
-    } else if (card.rank==="10") {
+    } else if (getCardEffect(card.rank)==="reverse") {
       state.direction*=-1;
       state.current=getNextPlayer(player,state.direction,4);
       status.textContent="ده! جهت بازی برعکس شد.";
@@ -147,7 +147,7 @@ function startGame() {
     if (!canPlayCard(card,top,state.activeSuit)) return;
     state.hands[player].splice(index,1);
     state.discard.push(card);
-    if (card.rank==="J") {
+    if (getCardEffect(card.rank)==="choose-suit") {
       state.activeSuit=player===0?state.activeSuit:chooseSuit(player);
       if (player===0) {
         state.awaitingSuit=true;
