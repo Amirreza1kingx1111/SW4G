@@ -26,6 +26,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Check Worker syntax
         run: npm run typecheck
+      - name: Run deterministic game-engine tests
+        run: npm test
       - name: Verify storefront, PWA, API and staging contracts
         run: npm run verify
       - name: Apply migrations to disposable local D1
