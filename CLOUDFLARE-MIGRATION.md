@@ -34,3 +34,13 @@ There is intentionally no production deployment or production migration command 
 - D1 and the original Hatchable PostgreSQL database are different engines. Their schemas and migration histories must not be mixed.
 - Migrations already applied to staging are immutable; future schema changes require a new numbered migration.
 - CI uses local D1 and Wrangler dry-run only. It does not deploy or mutate remote databases.
+
+
+## GitHub Actions staging deployment
+The deployment workflow is manual and restricted to the `cloudflare-staging-integration` branch. Before using it, add these repository Actions secrets:
+- `CLOUDFLARE_API_TOKEN`: a scoped token with Account / Workers Scripts / Edit and Account / D1 / Edit permissions for this account only.
+- `CLOUDFLARE_ACCOUNT_ID`: the Cloudflare account identifier.
+
+Then open GitHub Actions, choose **Deploy SW4G staging**, select the integration branch, and run it. The workflow validates the source, reconciles the staging-only D1 migration history, and deploys only `wrangler.staging.jsonc`. It does not deploy production or configure the Telegram webhook.
+
+Never paste the API token into source code, a commit, an issue, or a chat message. Use GitHub's encrypted Actions secrets.
