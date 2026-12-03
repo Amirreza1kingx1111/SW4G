@@ -1,0 +1,25 @@
+name: SW4G migration validation
+
+on:
+  push:
+    branches: [cloudflare-migration]
+  pull_request:
+    branches: [cloudflare-migration]
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check Worker JavaScript syntax
+        run: node --check src/index.js
+      - name: Validate JSON configuration
+        run: node -e "for (const f of ['package.json','wrangler.jsonc','wrangler.staging.jsonc']) JSON.parse(require('fs').readFileSync(f,'utf8'))"
+      - name: Verify Worker, database, admin and PWA contracts
+        run: node scripts/verify-cloudflare-contracts.mjs
