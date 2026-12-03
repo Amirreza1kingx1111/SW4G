@@ -62,6 +62,23 @@ try {
     if (worker.includes(route)) pass('Worker route exists: ' + route); else fail('Worker route missing: ' + route);
   }
 
+
+  const arcadeHtml = read('public/arcade.html');
+  const arcadeJs = read('public/arcade.js');
+  const homeHtml = read('public/index.html');
+  for (const asset of ['public/arcade.html','public/arcade.css','public/arcade.js','public/arcade-entry.css']) {
+    try { readFileSync(join(process.cwd(), asset)); pass('Arcade asset exists: ' + asset); }
+    catch { fail('Arcade asset is missing: ' + asset); }
+  }
+  if (!homeHtml.includes('href="/arcade.html"')) fail('Storefront does not link to SW4G Arcade.');
+  else pass('Storefront links to SW4G Arcade.');
+  for (const game of ['2048','memory','reaction','wheel']) {
+    if (arcadeJs.includes('game' + game[0].toUpperCase() + game.slice(1)) || arcadeJs.includes(game)) pass('Arcade game module is present: ' + game);
+    else fail('Arcade game module is missing: ' + game);
+  }
+  if (!arcadeHtml.includes('FREE PLAY') || !arcadeHtml.includes('بدون شرط‌بندی')) fail('Arcade safety and free-play notice is missing.');
+  else pass('Arcade free-play notice is present.');
+
   const sourceFiles = walk(process.cwd()).filter(p => /\.(js|html|css|sql|toml|json|jsonc|webmanifest|md)$/.test(p));
   const tokenPattern = /\b\d{8,}:[A-Za-z0-9_-]{30,}\b/;
   for (const path of sourceFiles) if (tokenPattern.test(readFileSync(path, 'utf8'))) fail('Possible Telegram bot token in source: ' + path);
