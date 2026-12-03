@@ -1,5 +1,5 @@
-const CACHE_NAME="sw4g-shell-v5";
-const APP_SHELL=["/","/theme.css","/miniapp.css","/motion.css","/app.js","/manifest.webmanifest","/icon.svg","/pva-icons.svg","/terms.html","/arcade.html","/arcade.css","/arcade.js","/arcade-entry.css"];
+const CACHE_NAME="sw4g-shell-v6";
+const APP_SHELL=["/","/theme.css","/miniapp.css","/motion.css","/app.js","/manifest.webmanifest","/icon.svg","/pva-icons.svg","/terms.html","/arcade.html","/arcade.css","/arcade.js","/arcade-entry.css","/card-engine.js","/card-games.js"];
 self.addEventListener("install",event=>{event.waitUntil(caches.open(CACHE_NAME).then(cache=>cache.addAll(APP_SHELL)));self.skipWaiting()});
 self.addEventListener("activate",event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE_NAME).map(key=>caches.delete(key)))));self.clients.claim()});
 self.addEventListener("fetch",event=>{
