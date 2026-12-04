@@ -10,6 +10,9 @@ const html = readFileSync(new URL("../public/arcade.html", import.meta.url), "ut
 test("game profile, catalog, and wheel APIs are routed through the Worker", () => {
   assert.match(worker, /\/api\/game\/profile/);
   assert.match(worker, /\/api\/game\/catalog/);
+  assert.match(arcade, /\/api\/game\/catalog/);
+  assert.match(arcade, /openInvoice/);
+  assert.match(arcade, /token_packs/);
   assert.match(worker, /\/api\/game\/wheel\/status/);
   assert.match(worker, /\/api\/game\/wheel\/spin/);
 });
