@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS token_ledger (
     'cosmetic_spend',
     'admin_adjustment'
   )),
-  source_ref TEXT,
+  source_ref TEXT NOT NULL CHECK (length(source_ref) BETWEEN 1 AND 160),
   metadata_json TEXT CHECK (metadata_json IS NULL OR json_valid(metadata_json)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (reason, source_ref)
