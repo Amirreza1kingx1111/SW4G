@@ -76,20 +76,20 @@ test("jack requires a valid chosen suit and changes the active suit",()=>{
 test("seven draws two cards for the next player and skips that turn",()=>{
   const hands=[[card("clubs","7"),card("hearts","2")],[card("spades","3")],[card("clubs","4")],[card("diamonds","6")]];
   const drawPile=[card("clubs","A"),card("spades","K"),card("hearts","9")];
-  const state=stateWith({hands,drawPile});
+  const state=stateWith({hands,drawPile,top:card("clubs","5"),activeSuit:"clubs"});
   const next=applyAction(state,"p1",{type:"play",cardCode:"clubs-7"},sequence(0));
   assert.equal(next.players[1].hand.length,3);
   assert.equal(next.currentSeat,2);
 });
 
 test("eight skips the next player",()=>{
-  const state=stateWith({hands:[[card("clubs","8"),card("hearts","2")],[],[],[]]});
+  const state=stateWith({hands:[[card("clubs","8"),card("hearts","2")],[],[],[]],top:card("clubs","5"),activeSuit:"clubs"});
   const next=applyAction(state,"p1",{type:"play",cardCode:"clubs-8"},sequence(0));
   assert.equal(next.currentSeat,2);
 });
 
 test("ten reverses direction before choosing the next player",()=>{
-  const state=stateWith({hands:[[card("clubs","10"),card("hearts","2")],[],[],[]]});
+  const state=stateWith({hands:[[card("clubs","10"),card("hearts","2")],[],[],[]],top:card("clubs","5"),activeSuit:"clubs"});
   const next=applyAction(state,"p1",{type:"play",cardCode:"clubs-10"},sequence(0));
   assert.equal(next.direction,-1);
   assert.equal(next.currentSeat,3);
