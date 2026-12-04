@@ -207,6 +207,11 @@ async function createOrder(body, env) {
     if (!auth.isMember) return fail("channel_membership_required",403);
     const product = await first(env.DB.prepare("SELECT id,title_fa,title_en,description_fa,description_en,price_stars FROM products WHERE id=? AND is_active=1 LIMIT 1").bind(productId));
     if (!product) return fail("product_not_found",404);
+    const offer = await first(env.DB.prepare("SELECT offer_type,game_code FROM game_product_offers WHERE product_id=?").bind(productId));
+    if (offer?.offer_type === "game_unlock") {
+      const owned = await first(env.DB.prepare("SELECT id FROM game_entitlements WHERE telegram_user_id=? AND game_code=? LIMIT 1").bind(auth.user.id,offer.game_code));
+      if (owned) return fail("game_already_unlocked",409);
+    }
     orderRef = randomId();
     const payload = "sw4g:" + orderRef;
     await run(env.DB.prepare("INSERT INTO orders (order_ref,telegram_user_id,telegram_username,product_id,amount_stars,currency,invoice_payload) VALUES (?,?,?,?,?,'XTR',?)").bind(orderRef,auth.user.id,auth.user.username,product.id,product.price_stars,payload));
@@ -344,6 +349,29 @@ async function wheelStatus(body, env) {
   } catch (error) {
     if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"wheel_status_unavailable");
     return fail("wheel_status_unavailable",503);
+  }
+}
+
+
+async function gameCatalog(body, env) {
+  try {
+    const user = await gameUser(body, env);
+    await ensureGameProfile(user, env);
+    const games = await rows(env.DB.prepare(
+      "SELECT g.game_code,g.title_fa,g.category,g.access_tier,g.rules_version," +
+      "CASE WHEN g.access_tier='free' OR EXISTS (" +
+      "SELECT 1 FROM game_entitlements e WHERE e.telegram_user_id=? AND e.game_code=g.game_code" +
+      ") THEN 1 ELSE 0 END AS unlocked," +
+      "p.id AS product_id,p.price_stars " +
+      "FROM game_catalog g " +
+      "LEFT JOIN game_product_offers o ON o.game_code=g.game_code AND o.offer_type='game_unlock' " +
+      "LEFT JOIN products p ON p.id=o.product_id AND p.is_active=1 " +
+      "WHERE g.is_active=1 ORDER BY g.sort_order ASC,g.title_fa ASC"
+    ).bind(user.id));
+    return json({games});
+  } catch (error) {
+    if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"game_catalog_unavailable");
+    return fail("game_catalog_unavailable",503);
   }
 }
 
@@ -487,6 +515,65 @@ async function adminApi(path, request, env) {
     const tickets = await rows(status && allowed.includes(status) ? env.DB.prepare(sql).bind(status) : env.DB.prepare(sql));
     return json({tickets});
   }
+  if (path === "/api/admin/games" && request.method === "GET") {
+    const games = await rows(env.DB.prepare("SELECT game_code,title_fa,category,access_tier,is_active,rules_version,sort_order,created_at,updated_at FROM game_catalog ORDER BY sort_order ASC,title_fa ASC"));
+    return json({games});
+  }
+  if (path === "/api/admin/games" && request.method === "POST") {
+    const body = await readJson(request);
+    const gameCode = typeof body.game_code === "string" ? body.game_code.trim().toLowerCase() : "";
+    const titleFa = typeof body.title_fa === "string" ? body.title_fa.trim() : "";
+    const category = body.category;
+    const accessTier = body.access_tier === "premium" ? "premium" : "free";
+    const isActive = body.is_active === true ? 1 : 0;
+    const rulesVersion = Number(body.rules_version || 1);
+    const sortOrder = Number.isSafeInteger(Number(body.sort_order)) ? Number(body.sort_order) : 100;
+    if (!/^[a-z0-9-]{3,60}$/.test(gameCode) || titleFa.length < 2 || titleFa.length > 100 || !["classic","original","arcade"].includes(category) || !Number.isSafeInteger(rulesVersion) || rulesVersion < 1 || rulesVersion > 1000) return fail("invalid_game_data",400);
+    const actor = adminActorEmail(request);
+    const requestId = crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO game_catalog(game_code,title_fa,category,access_tier,is_active,rules_version,sort_order,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(game_code) DO UPDATE SET title_fa=excluded.title_fa,category=excluded.category,access_tier=excluded.access_tier,is_active=excluded.is_active,rules_version=excluded.rules_version,sort_order=excluded.sort_order,updated_at=excluded.updated_at").bind(gameCode,titleFa,category,accessTier,isActive,rulesVersion,sortOrder,dateUtc()),
+        env.DB.prepare("INSERT INTO admin_audit_logs(actor_email,action,entity_type,entity_id,metadata_json,request_id) VALUES(?,?,?,?,?,?)").bind(actor,"game_catalog_upsert","game",gameCode,JSON.stringify({title_fa:titleFa,category,access_tier:accessTier,is_active:isActive,rules_version:rulesVersion}),requestId)
+      ]);
+      return json({saved:true,game:{game_code:gameCode,title_fa:titleFa,category,access_tier:accessTier,is_active:isActive,rules_version:rulesVersion}});
+    } catch {
+      return fail("game_save_failed",503);
+    }
+  }
+  if (path === "/api/admin/game-offers" && request.method === "GET") {
+    const offers = await rows(env.DB.prepare("SELECT o.product_id,o.offer_type,o.token_amount,o.game_code,o.cosmetic_code,p.title_fa,p.price_stars,p.is_active FROM game_product_offers o JOIN products p ON p.id=o.product_id ORDER BY p.created_at DESC LIMIT 200"));
+    return json({offers});
+  }
+  if (path === "/api/admin/game-offers" && request.method === "POST") {
+    const body = await readJson(request);
+    const productId = Number(body.product_id);
+    const offerType = body.offer_type;
+    const tokenAmount = offerType === "token_pack" ? Number(body.token_amount) : null;
+    const gameCode = offerType === "game_unlock" && typeof body.game_code === "string" ? body.game_code.trim().toLowerCase() : null;
+    const cosmeticCode = offerType === "cosmetic" && typeof body.cosmetic_code === "string" ? body.cosmetic_code.trim() : null;
+    if (!Number.isSafeInteger(productId) || productId < 1 || !["token_pack","game_unlock","cosmetic"].includes(offerType)) return fail("invalid_game_offer",400);
+    if (offerType === "token_pack" && (!Number.isSafeInteger(tokenAmount) || tokenAmount < 1 || tokenAmount > 1000000)) return fail("invalid_token_pack",400);
+    if (offerType === "game_unlock" && (!gameCode || !/^[a-z0-9-]{3,60}$/.test(gameCode))) return fail("invalid_game_unlock",400);
+    if (offerType === "cosmetic" && (!cosmeticCode || cosmeticCode.length > 80 || !/^[a-z0-9_-]+$/.test(cosmeticCode))) return fail("invalid_cosmetic_offer",400);
+    const product = await first(env.DB.prepare("SELECT id,category,is_active FROM products WHERE id=? LIMIT 1").bind(productId));
+    if (!product || Number(product.is_active) !== 1 || product.category !== "gaming") return fail("active_gaming_product_required",400);
+    if (offerType === "game_unlock") {
+      const game = await first(env.DB.prepare("SELECT game_code,access_tier FROM game_catalog WHERE game_code=? LIMIT 1").bind(gameCode));
+      if (!game || game.access_tier !== "premium") return fail("premium_game_not_found",404);
+    }
+    const actor = adminActorEmail(request);
+    const requestId = crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO game_product_offers(product_id,offer_type,token_amount,game_code,cosmetic_code) VALUES(?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET offer_type=excluded.offer_type,token_amount=excluded.token_amount,game_code=excluded.game_code,cosmetic_code=excluded.cosmetic_code").bind(productId,offerType,tokenAmount,gameCode,cosmeticCode),
+        env.DB.prepare("INSERT INTO admin_audit_logs(actor_email,action,entity_type,entity_id,metadata_json,request_id) VALUES(?,?,?,?,?,?)").bind(actor,"game_offer_upsert","game_offer",String(productId),JSON.stringify({offer_type:offerType,token_amount:tokenAmount,game_code:gameCode,cosmetic_code:cosmeticCode}),requestId)
+      ]);
+      return json({saved:true,offer:{product_id:productId,offer_type:offerType,token_amount:tokenAmount,game_code:gameCode,cosmetic_code:cosmeticCode}});
+    } catch {
+      return fail("game_offer_save_failed",503);
+    }
+  }
   if (path === "/api/admin/wheel/rewards" && request.method === "GET") {
     const rewards = await rows(env.DB.prepare("SELECT reward_code,token_amount,weight,is_active,updated_at FROM wheel_reward_config ORDER BY reward_code"));
     return json({rewards});
@@ -577,20 +664,54 @@ async function webhook(request, env) {
       const userId = String(update.message.from && update.message.from.id || "");
       let order = await first(env.DB.prepare("SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1").bind(payment.invoice_payload,Number(payment.total_amount),userId));
       if (order) {
-        const updated = await run(env.DB.prepare("UPDATE orders SET status='paid',telegram_payment_charge_id=?,paid_at=? WHERE order_ref=? AND status='pending'").bind(payment.telegram_payment_charge_id,dateUtc(),order.order_ref));
-        if (!updated.meta.changes) order = null;
-      }
-      if (!order) {
-        order = await first(env.DB.prepare("SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='paid' AND delivery_status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1").bind(payment.invoice_payload,Number(payment.total_amount),userId));
-      }
-      if (order) {
-        const product = await first(env.DB.prepare("SELECT title_fa,delivery_mode,delivery_text FROM products WHERE id=? LIMIT 1").bind(order.product_id));
-        const instant = product && product.delivery_mode === "instant" && product.delivery_text;
-        const messageText = instant
-          ? "پرداخت شما با موفقیت تأیید شد.\n\n" + product.delivery_text
-          : "پرداخت شما با موفقیت تأیید شد.\nشماره سفارش: " + order.order_ref + "\nتیم پشتیبانی برای تکمیل سفارش پیگیری می‌کند.";
+        const sender = update.message && update.message.from || {};
+        const profileUser = {
+          id:String(order.telegram_user_id),
+          username:typeof sender.username==="string"?sender.username:null,
+          firstName:typeof sender.first_name==="string"?sender.first_name:"",
+          lastName:typeof sender.last_name==="string"?sender.last_name:""
+        };
+        await ensureGameProfile(profileUser,env);
+        const offer = await first(env.DB.prepare(
+          "SELECT offer_type,token_amount,game_code,cosmetic_code FROM game_product_offers WHERE product_id=? LIMIT 1"
+        ).bind(order.product_id));
+        let messageText = "";
+        let deliveryStatus = "delivered";
+        if (offer && offer.offer_type === "token_pack") {
+          const amount = Number(offer.token_amount);
+          await run(env.DB.prepare(
+            "INSERT OR IGNORE INTO token_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json) VALUES(?,?,?,'token_pack_purchase',?,?)"
+          ).bind("purchase:"+order.order_ref,order.telegram_user_id,amount,order.order_ref,JSON.stringify({order_ref:order.order_ref,product_id:order.product_id})));
+          const wallet = await first(env.DB.prepare("SELECT balance FROM token_wallets WHERE telegram_user_id=?").bind(order.telegram_user_id));
+          messageText = "پرداخت با موفقیت تأیید شد. "+amount+" توکن به حساب SW4G اضافه شد. موجودی فعلی: "+Number(wallet?.balance||0);
+        } else if (offer && offer.offer_type === "game_unlock") {
+          const game = await first(env.DB.prepare("SELECT title_fa FROM game_catalog WHERE game_code=? LIMIT 1").bind(offer.game_code));
+          await run(env.DB.prepare(
+            "INSERT OR IGNORE INTO game_entitlements(telegram_user_id,game_code,source_order_ref) VALUES(?,?,?)"
+          ).bind(order.telegram_user_id,offer.game_code,order.order_ref));
+          messageText = "دسترسی بازی "+String(game?.title_fa||offer.game_code)+" برای حساب SW4G فعال شد.";
+        } else if (offer && offer.offer_type === "cosmetic") {
+          await run(env.DB.prepare(
+            "INSERT OR IGNORE INTO player_cosmetics(telegram_user_id,cosmetic_code,source_order_ref) VALUES(?,?,?)"
+          ).bind(order.telegram_user_id,offer.cosmetic_code,order.order_ref));
+          messageText = "آیتم ظاهری "+offer.cosmetic_code+" با موفقیت به حساب SW4G اضافه شد.";
+        } else {
+          const product = await first(env.DB.prepare("SELECT title_fa,delivery_mode,delivery_text FROM products WHERE id=? LIMIT 1").bind(order.product_id));
+          const instant = product && product.delivery_mode === "instant" && product.delivery_text;
+          messageText = instant
+            ? "پرداخت شما با موفقیت تأیید شد.\\n\\n" + product.delivery_text
+            : "پرداخت شما با موفقیت تأیید شد.\\nشماره سفارش: " + order.order_ref + "\\nتیم پشتیبانی برای تکمیل سفارش پیگیری می‌کند.";
+          deliveryStatus = instant ? "delivered" : "manual_review";
+        }
+        const payload = JSON.stringify({source:"telegram",charge_id:payment.telegram_payment_charge_id,offer_type:offer?.offer_type||"catalog"});
+        await run(env.DB.prepare(
+          "INSERT OR IGNORE INTO order_events(order_ref,event_key,event_type,amount_stars,currency,payload_json) VALUES(?,?,'payment_confirmed',?,'XTR',?)"
+        ).bind(order.order_ref,"order:"+order.order_ref+":payment_confirmed",Number(payment.total_amount),payload));
         await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:Number(order.telegram_user_id),text:messageText});
-        await run(env.DB.prepare("UPDATE orders SET delivery_status=? WHERE order_ref=? AND delivery_status='pending'").bind(instant?"delivered":"manual_review",order.order_ref));
+        await run(env.DB.prepare(
+          "INSERT OR IGNORE INTO order_events(order_ref,event_key,event_type,amount_stars,currency,payload_json) VALUES(?,?,'delivery_sent',?,'XTR',?)"
+        ).bind(order.order_ref,"order:"+order.order_ref+":delivery_sent",Number(payment.total_amount),payload));
+        await run(env.DB.prepare("UPDATE orders SET delivery_status=? WHERE order_ref=? AND delivery_status='pending'").bind(deliveryStatus,order.order_ref));
       }
     }
     return json({ok:true});
@@ -607,6 +728,7 @@ export default {
     try {
       if (path === "/api/catalog" && request.method === "GET") return await catalog(env);
       if (path === "/api/game/profile" && request.method === "POST") return await gameProfile(await readJson(request),env);
+      if (path === "/api/game/catalog" && request.method === "POST") return await gameCatalog(await readJson(request),env);
       if (path === "/api/game/wheel/status" && request.method === "POST") return await wheelStatus(await readJson(request),env);
       if (path === "/api/game/wheel/spin" && request.method === "POST") return await spinWheel(await readJson(request),env);
       if (path === "/api/telegram/health" && request.method === "GET") return await telegramHealth(env);
