@@ -66,7 +66,7 @@ test("legal cards are filtered using active suit, rank, and jack",()=>{
 });
 
 test("jack requires a valid chosen suit and changes the active suit",()=>{
-  const state=stateWith({hands:[[card("diamonds","J")],[],[],[]]});
+  const state=stateWith({hands:[[card("diamonds","J"),card("hearts","2")],[],[],[]]});
   assert.throws(()=>applyAction(state,"p1",{type:"play",cardCode:"diamonds-J"},sequence(0)),/suit_choice_required/);
   const next=applyAction(state,"p1",{type:"play",cardCode:"diamonds-J",chosenSuit:"spades"},sequence(0));
   assert.equal(next.activeSuit,"spades");
