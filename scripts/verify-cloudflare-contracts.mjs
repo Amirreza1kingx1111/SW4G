@@ -58,7 +58,7 @@ try {
     if (!failures.some(x => x.startsWith('Service-worker shell asset'))) pass('PWA app-shell assets exist.');
   }
 
-  for (const route of ['/api/catalog','/api/telegram/webhook','/api/orders/create','/api/orders/mine','/api/tickets','/api/daily-claim','/api/admin/dashboard']) {
+  for (const route of ['/api/catalog','/api/telegram/health','/api/telegram/webhook','/api/admin/telegram-status','/api/admin/telegram-webhook','/api/orders/create','/api/orders/mine','/api/tickets','/api/daily-claim','/api/admin/dashboard']) {
     if (worker.includes(route)) pass('Worker route exists: ' + route); else fail('Worker route missing: ' + route);
   }
 
