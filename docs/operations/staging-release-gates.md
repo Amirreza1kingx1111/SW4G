@@ -8,95 +8,98 @@
 
 ### Account and Workers
 
-- The connected Cloudflare account is `253c4707779f11f60ae6f71160c116fc`.
-- The Workers inventory currently lists only the production script `sw4g`; `sw4g-staging` is not deployed.
-- The production `sw4g` script is listed with static assets, no Worker modules, and no bindings. Its settings endpoint reports an empty bindings array.
+- Connected Cloudflare account: `253c4707779f11f60ae6f71160c116fc`.
+- Workers inventory lists only production script `sw4g`; `sw4g-staging` is not deployed.
+- Production `sw4g` has static assets, no Worker modules, and no bindings. Its settings endpoint reports an empty bindings array.
 - Production Worker logs are enabled; traces are disabled.
-- Do not infer that the staging Worker is deployed from the existence of its Wrangler configuration.
+- The staging Wrangler configuration is not proof of a deployed staging Worker.
 
 ### D1 databases
 
 - Staging database: `sw4g-staging`, ID `e7782f8b-fd69-42b3-adc5-dd555a89c50f`.
 - Production database: `sw4g-production`, ID `a4d35ae9-8b74-4f3e-8536-9d31ab7f3141`.
-- The D1 list endpoint reports `num_tables: 0`, but this field is deprecated and inaccurate; do not use it as the schema source of truth.
-- A read-only SQL query against staging now succeeds. It confirms the nine application tables from migrations 0001 and 0002: `products`, `orders`, `support_tickets`, `ticket_messages`, `daily_claims`, `telegram_updates`, `order_events`, `admin_audit_logs`, and `product_price_history`, plus `_cf_KV`, `sqlite_sequence`, indexes, and the product-price-history trigger.
-- The staging database does **not** contain a `d1_migrations` table. This is the current migration-ledger blocker: the schema exists, but Wrangler cannot safely infer which checked-in migrations were applied.
+- The D1 list endpoint reports `num_tables: 0`, but this deprecated field is inaccurate and must not be used as the schema source of truth.
+- Read-only SQL against staging succeeds and confirms nine existing application tables from migrations 0001 and 0002: `products`, `orders`, `support_tickets`, `ticket_messages`, `daily_claims`, `telegram_updates`, `order_events`, `admin_audit_logs`, and `product_price_history`, plus `_cf_KV`, `sqlite_sequence`, indexes, and the price-history trigger.
+- Staging does not have a `d1_migrations` table. Existing schema is present, but Wrangler's migration ledger is missing.
 - Sampled staging business tables (`products`, `orders`, `daily_claims`, `telegram_updates`, and `support_tickets`) currently contain zero rows.
-- A read-only SQL query against production confirms that its only table is `_cf_KV`; no application tables or migration ledger are present there.
-- A previous `PRAGMA integrity_check` attempt was rejected with `SQLITE_AUTH`. Database integrity is therefore not claimed as verified.
+- Read-only SQL against production confirms that its only table is `_cf_KV`; no application tables or migration ledger are present.
+- A previous `PRAGMA integrity_check` attempt was rejected with `SQLITE_AUTH`; database integrity is not claimed as fully verified.
 
-### Migration and deployment policy
+### Migration policy
 
-Do not:
-- apply remote migrations to either database,
-- create a replacement database to work around metadata inconsistencies,
-- delete or rename either database,
-- deploy or overwrite the production Worker,
-- change the live Telegram webhook.
+Migration `0003_game_economy.sql` has been added to the repository and successfully applied to a disposable local D1 database by CI. It has **not** been applied to remote staging or production.
 
-First create and review a non-destructive baseline plan for the existing staging schema and missing migration ledger. Verify the baseline against the checked-in SQL before any remote migration.
+Do not apply remote migrations, create replacement databases, delete or rename databases, or deploy Workers until the existing staging schema and missing migration ledger have a reviewed, non-destructive baseline plan and a restorable backup.
 
-## GitHub state
+## GitHub and CI state
 
 - `main` is the default branch.
-- `cloudflare-staging-integration` contains the isolated Worker, D1 configuration, current arcade, and local validation workflow.
-- PR #1 (Cloudflare migration CI), PR #2 (staging integration), and PR #3 (manual staging workflow publication) were all open Draft PRs at the time of this check.
-- PR #2's staging verifier was reconciled with the main-branch verifier in commit `e1d84d54cbbd247c1ef988f6c4dff3cbee8b9959`. The two files now match, removing the known one-line verifier divergence.
-- GitHub Actions run `47293539278` was in progress immediately after that commit; its final result must be checked before treating the change as validated.
+- `cloudflare-staging-integration` contains the isolated Worker source, D1 configuration, arcade, and local validation workflow.
+- PR #1 (migration CI), PR #2 (staging integration), and PR #3 (manual staging workflow publication) remain Draft and unmerged.
+- PR #2's verifier was reconciled with the main-branch verifier in commit `e1d84d54cbbd247c1ef988f6c4dff3cbee8b9959`.
+- The current implementation's staging validation passed in run `47294732089`; the PR contract checks passed in run `47294740448`. These checks validate source, tests, disposable local D1 migrations, and a Worker dry-run. They do not deploy anything.
 - Cloudflare's direct Worker Builds repository integration was previously disconnected as a safeguard. GitHub Actions remains the intended controlled staging path.
-- PR #3's deployment workflow is manual and requires explicit backup and staging-deploy confirmations plus the protected staging environment secrets. Do not run it until the migration ledger and backup gates are resolved.
+- PR #3's deployment workflow is manual and requires backup and staging-deploy confirmations plus protected staging environment secrets. Do not execute it until the release gates are resolved.
 
 ## Current application capability
 
-### Implemented in the staging branch
+### Implemented in staging source
 
 - Existing storefront and PWA assets are preserved.
-- Telegram Mini App `initData` signature verification is implemented in the Worker source.
-- Telegram Bot API webhook code supports store-oriented commands and Stars invoice/pre-checkout/successful-payment handling.
-- Arcade games: 2048, memory matching, reaction timer, challenge wheel, and a local four-player Seven Khabith practice game against three basic bots.
-- The pure card helper module and nine basic card-engine tests exist.
-- The current wheel chooses a free activity challenge. It does not award tokens or use a server-side reward ledger.
+- Telegram Mini App `initData` signature verification is implemented.
+- Telegram Bot API webhook code supports game-first `/start`, `/games`, `/profile`, and `/wheel` commands, plus store/support commands. The Mini App menu points to the arcade in staging source.
+- Game profile and wallet bootstrap endpoints exist.
+- Daily reward wheel status/spin endpoints exist. The server selects weighted rewards using `crypto.getRandomValues`; the database enforces one spin per user per UTC date; token credit is recorded through the append-only ledger trigger.
+- Owner-only API endpoints can configure wheel rewards and write admin audit records.
+- Additive migration 0003 defines profiles, wallets, token ledger, reward configuration, wheel history, game catalog, fixed digital-goods offers, entitlements, sessions, rooms, room players, and private owner-reviewed submissions.
+- Arcade UI now loads Telegram WebApp init data, displays token/rank profile fields, and uses the Worker for wheel results.
+- A cartoon 2.5D CSS layer adds stronger outlines, depth, color, and playful card surfaces while preserving a lightweight browser implementation.
+- Existing games remain 2048, memory matching, reaction timer, challenge-wheel predecessor, and local four-player Seven Khabith practice against three basic bots.
+- The card helper module and deterministic tests remain in place.
 
-### Not implemented yet
+### Not implemented or not activated yet
 
-- Token wallet, immutable token ledger, token-pack fulfillment, and server-verified game rewards.
-- A token-reward wheel with server-side selection and daily-spin enforcement.
-- Premium game entitlements linked to Stars payments.
-- Hokm, Rummy, Trap Chess, and the full set of original SW4G games.
-- Online rooms, invite codes, random matchmaking, authoritative multiplayer state, and live leaderboards.
-- XP + ELO + exclusive-rank progression.
-- Game-specific owner controls and the private Heartbreak Zone workflow.
-- A game-first cartoon visual system. Current arcade styling is dark and mostly CSS-based, not the requested high-detail cartoon art direction.
+- Migration 0003 has not been applied to remote staging; remote staging still has only the nine previous application tables.
+- Wheel reward configuration has no configured reward rows in remote D1. The wheel is intentionally unavailable until the owner sets reward values and weights through the protected admin API.
+- Game-result rewards are not yet granted. Only the wheel currently has a server-side token-award path.
+- Stars checkout exists for the old product catalog, but token-pack and premium-game offer fulfillment is not yet wired to the new offer tables.
+- Admin UI for game catalog, token offers, and wheel configuration is not complete.
+- Hokm, Rummy, Trap Chess, and the complete original SW4G game set are not implemented.
+- Online rooms, invite codes, random matchmaking, authoritative multiplayer state, and live leaderboards are not implemented.
+- XP/ELO progression and exclusive-rank calculations are not implemented.
+- Heartbreak Zone submission and owner-review APIs/UI are not implemented.
+- The requested full cartoon art asset set and browser/device visual QA are not complete.
 
-The existing production Worker is not the active game API backend: its settings show no D1 binding and no Worker modules. The current main-branch API files still use the original Hatchable runtime. The Cloudflare Worker source on the staging branch has not been deployed.
+The production Worker is not the active game API backend: its settings show no D1 binding and no Worker modules. The main-branch API files still use the original Hatchable runtime. The Cloudflare Worker source on the staging branch has not been deployed.
 
 ## Telegram and Telepath
 
 - The SW4G bot is identified in the connected Telegram archive as `@LilSW4G_Bot`.
 - Telepath archive access is available for read-only conversation context.
-- Telepath's archive connection is separate from the game's runtime Telegram Bot API integration. It does not itself configure a bot webhook or host the Mini App.
-- The staging Worker webhook must use a dedicated Bot API token and webhook secret stored as Cloudflare secrets. Never commit or paste either secret into source code or chat.
-- The live bot webhook must remain unchanged until staging acceptance is complete.
+- Telepath's archive connection is separate from the game's runtime Telegram Bot API integration. It does not configure the bot webhook or host the Mini App.
+- Staging Bot API integration requires a dedicated token and webhook secret stored as Cloudflare secrets. Never commit or paste either secret into source code or chat.
+- The live bot webhook and production menu remain unchanged until staging acceptance and explicit approval.
 
 ## Game-economy and safety rules
 
-- Game tokens are internal, non-transferable, non-withdrawable points. They are not cash or a wager.
-- Stars may unlock clearly described premium games, cosmetic content, or fixed token bundles. No paid entry, wagering, paid spins, paid random rewards, or cash prizes.
-- Token rewards for game outcomes must be calculated or verified by trusted server logic, never accepted from a client-submitted score.
+- Game tokens are internal, non-transferable, non-withdrawable points; they are not cash or a wager.
+- Stars may purchase fixed token bundles, clearly described premium game access, or cosmetic digital goods. No paid entry, wagering, paid spins, paid random rewards, or cash prizes.
+- Token rewards for game outcomes must be computed or verified by trusted server logic, never accepted from a client-submitted score.
 - Do not promise zero operating cost or guaranteed revenue. Check current provider quotas and fees before launch.
 - Real payment and account configuration requires parent/guardian supervision.
 
 ## Required gates before staging deployment
 
 - [ ] Reconcile the existing staging schema with migrations 0001 and 0002.
-- [ ] Create and verify a safe migration-ledger baseline; do not re-run migrations blindly.
+- [ ] Create and verify a safe Wrangler migration-ledger baseline; do not re-run migrations blindly.
 - [ ] Confirm a restorable staging backup.
-- [ ] Build and test the game schema and server-side token ledger locally first.
-- [ ] Implement server-authoritative wheel rewards and game-result validation.
-- [ ] Complete Telegram bot menu, Mini App URL, webhook-secret, and Stars entitlement tests using staging-only credentials.
-- [ ] Configure Cloudflare Access for owner/admin routes and verify the allowed identity.
-- [ ] Confirm protected GitHub staging secrets are present without exposing their values.
-- [ ] Run unit tests, contract tests, local D1 migrations, and Wrangler dry-run.
-- [ ] Complete browser QA for touch, keyboard, reduced motion, and low-end Android performance.
+- [ ] Apply migration 0003 to a disposable local database and keep CI green.
+- [ ] Configure and test staging-only Bot API secrets without exposing their values.
+- [ ] Configure wheel reward amounts/weights through the protected owner API after review.
+- [ ] Wire fixed Stars token bundles and premium-game entitlements; test duplicate-payment handling.
+- [ ] Configure Cloudflare Access and verify the owner/admin identity.
+- [ ] Complete server-authoritative game-result validation before granting gameplay tokens.
+- [ ] Implement and test online rooms with authoritative state before enabling matchmaking.
+- [ ] Complete touch, keyboard, reduced-motion, and low-end Android QA.
 - [ ] Obtain explicit approval before a staging deployment.
 - [ ] Keep production separate; production migration, webhook cutover, and deployment each require separate review and explicit approval.
