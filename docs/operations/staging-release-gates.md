@@ -37,7 +37,7 @@ Do not apply remote migrations, create replacement databases, delete or rename d
 - `cloudflare-staging-integration` contains the isolated Worker source, D1 configuration, arcade, and local validation workflow.
 - PR #1 (migration CI), PR #2 (staging integration), and PR #3 (manual staging workflow publication) remain Draft and unmerged.
 - PR #2's verifier was reconciled with the main-branch verifier in commit `e1d84d54cbbd247c1ef988f6c4dff3cbee8b9959`.
-- The current implementation's staging validation passed in run `47294732089`; the PR contract checks passed in run `47294740448`. These checks validate source, tests, disposable local D1 migrations, and a Worker dry-run. They do not deploy anything.
+- The current implementation's staging validation passed in run `47295682322`; the PR contract checks passed in run `47295687228`. These checks validate source, tests, disposable local D1 migrations, and a Worker dry-run. They do not deploy anything.
 - Cloudflare's direct Worker Builds repository integration was previously disconnected as a safeguard. GitHub Actions remains the intended controlled staging path.
 - PR #3's deployment workflow is manual and requires backup and staging-deploy confirmations plus protected staging environment secrets. Do not execute it until the release gates are resolved.
 
@@ -50,9 +50,9 @@ Do not apply remote migrations, create replacement databases, delete or rename d
 - Telegram Bot API webhook code supports game-first `/start`, `/games`, `/profile`, and `/wheel` commands, plus store/support commands. The Mini App menu points to the arcade in staging source.
 - Game profile and wallet bootstrap endpoints exist.
 - Daily reward wheel status/spin endpoints exist. The server selects weighted rewards using `crypto.getRandomValues`; the database enforces one spin per user per UTC date; token credit is recorded through the append-only ledger trigger.
-- Owner-only API endpoints can configure wheel rewards and write admin audit records.
+- Owner-only API endpoints can configure wheel rewards, game catalog entries, and fixed digital-goods offers, with admin audit records.
 - Additive migration 0003 defines profiles, wallets, token ledger, reward configuration, wheel history, game catalog, fixed digital-goods offers, entitlements, sessions, rooms, room players, and private owner-reviewed submissions.
-- Arcade UI now loads Telegram WebApp init data, displays token/rank profile fields, and uses the Worker for wheel results.
+- Arcade UI now loads Telegram WebApp init data, displays token/rank profile fields, uses the Worker for wheel results, lists premium games and fixed token packs, and opens Telegram Stars invoices.
 - A cartoon 2.5D CSS layer adds stronger outlines, depth, color, and playful card surfaces while preserving a lightweight browser implementation.
 - Existing games remain 2048, memory matching, reaction timer, challenge-wheel predecessor, and local four-player Seven Khabith practice against three basic bots.
 - The card helper module and deterministic tests remain in place.
@@ -60,14 +60,15 @@ Do not apply remote migrations, create replacement databases, delete or rename d
 ### Not implemented or not activated yet
 
 - Migration 0003 has not been applied to remote staging; remote staging still has only the nine previous application tables.
-- Wheel reward configuration has no configured reward rows in remote D1. The wheel is intentionally unavailable until the owner sets reward values and weights through the protected admin API.
+- Wheel reward configuration has no configured reward rows in remote D1. The owner UI/API is present in staging source, but the wheel remains unavailable until migration 0003 is applied to staging and the owner sets reward values and weights.
 - Game-result rewards are not yet granted. Only the wheel currently has a server-side token-award path.
-- Stars checkout exists for the old product catalog, but token-pack and premium-game offer fulfillment is not yet wired to the new offer tables.
-- Admin UI for game catalog, token offers, and wheel configuration is not complete.
+- Stars checkout is wired in staging source for fixed token bundles, premium-game unlocks, and cosmetic goods. It revalidates the product and entitlement before checkout, records payment/delivery events, and uses idempotent fulfillment. No real payment has been tested because the staging Worker is not deployed and the live webhook remains unchanged.
+- Game-result rewards are not yet granted. Only the wheel and fixed Stars token-pack fulfillment currently have server-side token-credit paths.
 - Hokm, Rummy, Trap Chess, and the complete original SW4G game set are not implemented.
 - Online rooms, invite codes, random matchmaking, authoritative multiplayer state, and live leaderboards are not implemented.
 - XP/ELO progression and exclusive-rank calculations are not implemented.
 - Heartbreak Zone submission and owner-review APIs/UI are not implemented.
+- The owner console now has forms for game catalog entries, fixed token/game/cosmetic offers, and wheel reward configuration. It remains protected by Cloudflare Access; the previously requested additional owner username/password layer is still pending.
 - The requested full cartoon art asset set and browser/device visual QA are not complete.
 
 The production Worker is not the active game API backend: its settings show no D1 binding and no Worker modules. The main-branch API files still use the original Hatchable runtime. The Cloudflare Worker source on the staging branch has not been deployed.
