@@ -48,3 +48,20 @@
 .arcade-stats b#tokenBalance{color:#ffc06d}
 @media(max-width:520px){.game-card{border-radius:20px}.playing-card{border-radius:13px}.cards-table{padding:10px}}
 @media(prefers-reduced-motion:reduce){.challenge-wheel{transition:none!important}}
+
+/* Premium catalog and fixed Stars offers. */
+.premium-zone{margin:42px 0;padding:26px;border:2px solid #ffffff18;border-radius:26px;background:linear-gradient(145deg,#191d27,#0c0f15);box-shadow:0 12px 0 #050609,0 24px 48px #0007}
+.premium-status{min-height:24px;color:#c5cbd6;font-size:13px}
+.premium-subtitle{margin:24px 0 12px;color:#ffe0ad;font-size:17px}
+.premium-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px}
+.premium-card{display:flex;flex-direction:column;gap:12px;padding:18px;border:2px solid #ffffff20;border-radius:20px;background:linear-gradient(145deg,#282e3a,#141820);box-shadow:0 7px 0 #06080d,0 14px 24px #0006}
+.premium-card h3{margin:0;color:#fff;font-size:18px}
+.premium-card p{margin:0;color:#bac2ce;font-size:13px;line-height:1.8}
+.premium-tag{align-self:flex-start;padding:5px 9px;border-radius:9px;background:#ff8c4530;color:#ffc18c;font-size:10px;font-weight:900;letter-spacing:1px}
+.premium-price{color:#ffd29c;font-size:15px}
+.token-pack-amount{color:#8ce4c2;font-size:23px}
+.premium-btn{margin-top:auto;min-height:42px;border:2px solid #ffd0a2;border-radius:13px;background:linear-gradient(180deg,#ffad69,#e96a30);color:#24140b;font-weight:900;box-shadow:0 5px 0 #6c321d}
+.premium-btn:disabled{opacity:.55;filter:grayscale(.4);box-shadow:none}
+.premium-empty{padding:14px;border:1px dashed #ffffff25;border-radius:14px;color:#b9c1cf}
+.premium-terms{margin-top:22px;color:#9da7b7;font-size:12px;line-height:1.9}
+@media(max-width:520px){.premium-zone{padding:17px;border-radius:20px}.premium-grid{grid-template-columns:1fr}}
