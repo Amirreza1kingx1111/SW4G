@@ -9,15 +9,32 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: sw4g-contracts-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
+      - name: Install Wrangler
+        run: npm install --no-audit --no-fund
+      - name: Check JavaScript syntax
+        run: npm run typecheck
+      - name: Run deterministic tests
+        run: npm test
       - name: Verify project contracts
-        run: node scripts/verify-contracts.mjs
+        run: |
+          node scripts/verify-contracts.mjs
+          npm run verify
+      - name: Apply migrations to disposable local D1
+        run: npx wrangler d1 migrations apply sw4g-staging --local --config wrangler.staging.jsonc
+      - name: Validate Worker bundle without deploying
+        run: npx wrangler deploy --dry-run --outdir .wrangler-staging-dry-run --config wrangler.staging.jsonc

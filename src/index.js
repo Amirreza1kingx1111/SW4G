@@ -1,0 +1,786 @@
+const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
+const encoder = new TextEncoder();
+let accessJwksCache = null;
+let accessJwksExpiry = 0;
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
+}
+function fail(error, status) { return json({ error }, status); }
+function appUrl(env) {
+  try {
+    const url = new URL(String(env.APP_URL || ""));
+    if (url.protocol !== "https:" || url.username || url.password) return "";
+    return url.origin;
+  } catch { return ""; }
+}
+async function readJson(request) {
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > 32_000) throw new Error("body_too_large");
+  const raw = await request.text();
+  if (raw.length > 32_000) throw new Error("body_too_large");
+  try { return raw ? JSON.parse(raw) : {}; } catch { throw new Error("invalid_json"); }
+}
+function randomId() { return crypto.randomUUID(); }
+function dateUtc() { return new Date().toISOString(); }
+
+function safeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+function toHex(buffer) {
+  return Array.from(new Uint8Array(buffer), b => b.toString(16).padStart(2, "0")).join("");
+}
+async function verifyInitData(initData, token) {
+  if (typeof initData !== "string" || initData.length < 20 || initData.length > 8192) throw new Error("telegram_init_data_invalid");
+  const params = new URLSearchParams(initData);
+  const supplied = params.get("hash");
+  if (!supplied || !/^[a-f0-9]{64}$/i.test(supplied)) throw new Error("telegram_init_hash_invalid");
+  params.delete("hash");
+  const check = Array.from(params.entries()).sort((a,b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0).map(([k,v]) => k + "=" + v).join("\n");
+  const tokenKey = await crypto.subtle.importKey("raw", encoder.encode(token), { name:"HMAC", hash:"SHA-256" }, false, ["sign"]);
+  const secret = await crypto.subtle.sign("HMAC", tokenKey, encoder.encode("WebAppData"));
+  const dataKey = await crypto.subtle.importKey("raw", secret, { name:"HMAC", hash:"SHA-256" }, false, ["sign"]);
+  const calculated = toHex(await crypto.subtle.sign("HMAC", dataKey, encoder.encode(check)));
+  if (!safeEqual(calculated.toLowerCase(), supplied.toLowerCase())) throw new Error("telegram_init_signature_invalid");
+  const authDate = Number(params.get("auth_date"));
+  const now = Math.floor(Date.now()/1000);
+  if (!Number.isInteger(authDate) || authDate > now + 60 || now - authDate > 86400) throw new Error("telegram_init_data_expired");
+  let user;
+  try { user = JSON.parse(params.get("user") || "null"); } catch { throw new Error("telegram_user_invalid"); }
+  if (!user || !Number.isSafeInteger(Number(user.id))) throw new Error("telegram_user_missing");
+  return {
+    id:String(user.id),
+    username:typeof user.username === "string" ? user.username.slice(0,64) : null,
+    firstName:typeof user.first_name === "string" ? user.first_name.slice(0,64) : "",
+    lastName:typeof user.last_name === "string" ? user.last_name.slice(0,64) : ""
+  };
+}
+async function telegramCall(token, method, payload) {
+  const response = await fetch("https://api.telegram.org/bot" + token + "/" + method, {
+    method:"POST", headers:{ "content-type":"application/json" }, body:JSON.stringify(payload)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.ok) throw new Error("telegram_api_error");
+  return result.result;
+}
+async function requireChannel(initData, env) {
+  if (!env.TELEGRAM_BOT_TOKEN) throw new Error("telegram_bot_token_missing");
+  const user = await verifyInitData(initData, env.TELEGRAM_BOT_TOKEN);
+  const member = await telegramCall(env.TELEGRAM_BOT_TOKEN, "getChatMember", {
+    chat_id:env.TELEGRAM_CHANNEL || "@Lil_SW4G", user_id:Number(user.id)
+  });
+  const s = member.status;
+  const isMember = s === "creator" || s === "administrator" || s === "member" || (s === "restricted" && member.is_member === true);
+  return { user, isMember };
+}
+function telegramError(error, fallback) {
+  if (error.message === "telegram_bot_token_missing") return fail("telegram_setup_required",503);
+  if (error.message === "telegram_init_data_required") return fail("telegram_init_data_required",400);
+  if (String(error.message || "").startsWith("telegram_") && error.message !== "telegram_api_error") return fail("telegram_identity_invalid",401);
+  if (error.message === "telegram_api_error") return fail(fallback,502);
+  return fail(fallback,502);
+}
+
+function decodeBase64Url(value) {
+  const normalized = value.replace(/-/g,"+").replace(/_/g,"/");
+  const binary = atob(normalized + "=".repeat((4-normalized.length%4)%4));
+  return Uint8Array.from(binary, c => c.charCodeAt(0));
+}
+async function getAccessKeys(teamDomain) {
+  const now = Date.now();
+  if (accessJwksCache && accessJwksExpiry > now) return accessJwksCache;
+  const host = teamDomain.replace(/^https?:\/\//,"").replace(/\/$/,"");
+  const response = await fetch("https://" + host + "/cdn-cgi/access/certs");
+  if (!response.ok) throw new Error("access_certs_unavailable");
+  const data = await response.json();
+  if (!Array.isArray(data.keys)) throw new Error("access_certs_invalid");
+  accessJwksCache = data.keys;
+  accessJwksExpiry = now + 10 * 60 * 1000;
+  return accessJwksCache;
+}
+async function requireAdmin(request, env) {
+  const team = env.CF_ACCESS_TEAM_DOMAIN;
+  const audience = env.CF_ACCESS_AUD;
+  if (!team || !audience) return fail("admin_access_not_configured",503);
+  const token = request.headers.get("cf-access-jwt-assertion");
+  if (!token) return fail("admin_auth_required",401);
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) throw new Error("jwt_invalid");
+    const header = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[0])));
+    const claims = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[1])));
+    if (header.alg !== "RS256" || typeof header.kid !== "string") throw new Error("jwt_header_invalid");
+    const host = team.replace(/^https?:\/\//,"").replace(/\/$/,"");
+    if (claims.iss !== "https://" + host || !(Array.isArray(claims.aud) ? claims.aud.includes(audience) : claims.aud === audience)) throw new Error("jwt_claims_invalid");
+    if (!Number.isFinite(claims.exp) || claims.exp <= Date.now()/1000) throw new Error("jwt_expired");
+    if (claims.nbf && claims.nbf > Date.now()/1000 + 60) throw new Error("jwt_not_yet_valid");
+    if (env.ADMIN_EMAIL && String(claims.email || "").toLowerCase() !== String(env.ADMIN_EMAIL).toLowerCase()) throw new Error("admin_email_not_allowed");
+    const jwks = await getAccessKeys(team);
+    const jwk = jwks.find(k => k.kid === header.kid);
+    if (!jwk) throw new Error("jwt_key_not_found");
+    const key = await crypto.subtle.importKey("jwk", jwk, { name:"RSASSA-PKCS1-v1_5", hash:"SHA-256" }, false, ["verify"]);
+    const signed = encoder.encode(parts[0] + "." + parts[1]);
+    const valid = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, decodeBase64Url(parts[2]), signed);
+    if (!valid) throw new Error("jwt_signature_invalid");
+    return null;
+  } catch {
+    return fail("admin_auth_required",401);
+  }
+}
+async function rows(statement) { return (await statement.all()).results || []; }
+async function first(statement) { return await statement.first(); }
+async function run(statement) { return await statement.run(); }
+
+async function telegramHealth(env) {
+  const config = {
+    bot_token_configured: Boolean(env.TELEGRAM_BOT_TOKEN),
+    webhook_secret_configured: Boolean(env.TELEGRAM_WEBHOOK_SECRET),
+    app_url_valid: Boolean(appUrl(env)),
+    database_binding_present: Boolean(env.DB)
+  };
+  if (!config.bot_token_configured || !config.webhook_secret_configured || !config.app_url_valid || !config.database_binding_present) {
+    return json({ ok:false, config }, 503);
+  }
+  try {
+    await first(env.DB.prepare("SELECT (SELECT COUNT(*) FROM telegram_updates) AS updates_total, (SELECT COUNT(*) FROM orders) AS orders_total"));
+    return json({ ok:true, config, database_query:"ok" });
+  } catch {
+    return json({ ok:false, config, database_query:"failed" }, 503);
+  }
+}
+async function telegramStatus(request, env) {
+  const authFailure = await requireAdmin(request,env);
+  if (authFailure) return authFailure;
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET || !appUrl(env)) return fail("telegram_setup_required",503);
+  try {
+    const [bot, webhookInfo] = await Promise.all([
+      telegramCall(env.TELEGRAM_BOT_TOKEN,"getMe",{}),
+      telegramCall(env.TELEGRAM_BOT_TOKEN,"getWebhookInfo",{})
+    ]);
+    const expected = appUrl(env) + "/api/telegram/webhook";
+    return json({
+      bot:{ id:bot.id, username:bot.username, is_bot:bot.is_bot },
+      webhook:{
+        configured:Boolean(webhookInfo.url),
+        matches_expected_url:webhookInfo.url===expected,
+        url:webhookInfo.url || null,
+        pending_update_count:Number(webhookInfo.pending_update_count || 0),
+        last_error_date:webhookInfo.last_error_date || null,
+        last_error_message:webhookInfo.last_error_message || null
+      }
+    });
+  } catch {
+    return fail("telegram_status_unavailable",502);
+  }
+}
+async function catalog(env) {
+  const products = await rows(env.DB.prepare("SELECT id,slug,title_fa,title_en,description_fa,description_en,category,price_stars,image_url,sort_order FROM products WHERE is_active = 1 ORDER BY sort_order ASC, created_at DESC LIMIT 100"));
+  return json({ products, currency:"XTR" });
+}
+async function membership(body, env) {
+  if (!body.initData) return fail("telegram_init_data_required",400);
+  try {
+    const auth = await requireChannel(body.initData,env);
+    return json({ verified:true,is_member:auth.isMember,channel:env.TELEGRAM_CHANNEL || "@Lil_SW4G" });
+  } catch(e) { return telegramError(e,"membership_check_unavailable"); }
+}
+async function dailyClaim(body, env) {
+  if (!body.initData) return fail("telegram_init_data_required",400);
+  try {
+    const auth = await requireChannel(body.initData,env);
+    if (!auth.isMember) return fail("channel_membership_required",403);
+    const result = await run(env.DB.prepare("INSERT INTO daily_claims (telegram_user_id,claim_date,reward_code) VALUES (?,date('now'), 'DAILY-CHECKIN') ON CONFLICT(telegram_user_id,claim_date) DO NOTHING").bind(auth.user.id));
+    if (!result.meta.changes) return fail("already_claimed_today",409);
+    const claim = await first(env.DB.prepare("SELECT id,claim_date,reward_code FROM daily_claims WHERE telegram_user_id = ? AND claim_date = date('now')").bind(auth.user.id));
+    return json({ claim, reward:{ type:"checkin",amount:1,description:"یک امتیاز حضور رایگان و غیرقابل‌خرید" } },201);
+  } catch(e) { return telegramError(e,"daily_claim_unavailable"); }
+}
+async function createOrder(body, env) {
+  const productId = Number(body.productId);
+  if (!body.initData || !Number.isSafeInteger(productId) || productId < 1) return fail("invalid_order_request",400);
+  let orderRef;
+  try {
+    const auth = await requireChannel(body.initData,env);
+    if (!auth.isMember) return fail("channel_membership_required",403);
+    const product = await first(env.DB.prepare("SELECT id,title_fa,title_en,description_fa,description_en,price_stars FROM products WHERE id=? AND is_active=1 LIMIT 1").bind(productId));
+    if (!product) return fail("product_not_found",404);
+    const offer = await first(env.DB.prepare("SELECT offer_type,game_code FROM game_product_offers WHERE product_id=?").bind(productId));
+    if (offer?.offer_type === "game_unlock") {
+      const owned = await first(env.DB.prepare("SELECT id FROM game_entitlements WHERE telegram_user_id=? AND game_code=? LIMIT 1").bind(auth.user.id,offer.game_code));
+      if (owned) return fail("game_already_unlocked",409);
+    }
+    orderRef = randomId();
+    const payload = "sw4g:" + orderRef;
+    await run(env.DB.prepare("INSERT INTO orders (order_ref,telegram_user_id,telegram_username,product_id,amount_stars,currency,invoice_payload) VALUES (?,?,?,?,?,'XTR',?)").bind(orderRef,auth.user.id,auth.user.username,product.id,product.price_stars,payload));
+    const title = String(product.title_en || product.title_fa).slice(0,32);
+    const description = String(product.description_en || product.description_fa || product.title_en).slice(0,255);
+    const invoiceUrl = await telegramCall(env.TELEGRAM_BOT_TOKEN,"createInvoiceLink",{title,description,payload,currency:"XTR",prices:[{label:title,amount:product.price_stars}]});
+    await run(env.DB.prepare("UPDATE orders SET invoice_url=? WHERE order_ref=?").bind(invoiceUrl,orderRef));
+    return json({ order:{reference:orderRef,status:"pending",amount_stars:product.price_stars,currency:"XTR"},invoice_url:invoiceUrl },201);
+  } catch(e) {
+    if (orderRef) await run(env.DB.prepare("UPDATE orders SET status='cancelled' WHERE order_ref=? AND status='pending'").bind(orderRef)).catch(()=>{});
+    return telegramError(e,"order_creation_failed");
+  }
+}
+async function myOrders(body, env) {
+  if (!body.initData) return fail("telegram_init_data_required",400);
+  try {
+    const auth = await requireChannel(body.initData,env);
+    if (!auth.isMember) return fail("channel_membership_required",403);
+    const orders = await rows(env.DB.prepare("SELECT o.order_ref,o.amount_stars,o.currency,o.status,o.delivery_status,o.created_at,o.paid_at,p.title_fa,p.title_en FROM orders o JOIN products p ON p.id=o.product_id WHERE o.telegram_user_id=? ORDER BY o.created_at DESC LIMIT 50").bind(auth.user.id));
+    return json({orders});
+  } catch(e) { return telegramError(e,"orders_unavailable"); }
+}
+async function createTicket(body, env) {
+  if (!body.initData) return fail("telegram_init_data_required",400);
+  const subject = typeof body.subject === "string" ? body.subject.trim().slice(0,100) : "";
+  const message = typeof body.message === "string" ? body.message.trim().slice(0,3000) : "";
+  if (subject.length < 4 || message.length < 10) return fail("subject_or_message_invalid",400);
+  try {
+    const auth = await requireChannel(body.initData,env);
+    if (!auth.isMember) return fail("channel_membership_required",403);
+    const recent = await first(env.DB.prepare("SELECT count(*) AS total FROM support_tickets WHERE telegram_user_id=? AND created_at >= strftime('%Y-%m-%dT%H:%M:%fZ','now','-1 hour')").bind(auth.user.id));
+    if (Number(recent.total) >= 3) return fail("ticket_rate_limit",429);
+    const code = "SW4G-" + crypto.randomUUID().replace(/-/g,"").slice(0,8).toUpperCase();
+    const result = await run(env.DB.prepare("INSERT INTO support_tickets (ticket_code,telegram_user_id,telegram_username,subject,message) VALUES (?,?,?,?,?)").bind(code,auth.user.id,auth.user.username,subject,message));
+    const ticket = await first(env.DB.prepare("SELECT id,ticket_code,status,created_at FROM support_tickets WHERE id=?").bind(result.meta.last_row_id));
+    return json({ticket},201);
+  } catch(e) { return telegramError(e,"ticket_creation_unavailable"); }
+}
+async function ticketsMine(body, env) {
+  if (!body.initData) return fail("telegram_init_data_required",400);
+  try {
+    const auth = await requireChannel(body.initData,env);
+    if (!auth.isMember) return fail("channel_membership_required",403);
+    const tickets = await rows(env.DB.prepare("SELECT id,ticket_code,subject,status,created_at,updated_at FROM support_tickets WHERE telegram_user_id=? ORDER BY created_at DESC LIMIT 50").bind(auth.user.id));
+    return json({tickets});
+  } catch(e) { return telegramError(e,"tickets_unavailable"); }
+}
+async function ticketById(id, body, env) {
+  const ticketId = Number(id);
+  if (!Number.isSafeInteger(ticketId) || ticketId < 1) return fail("invalid_ticket_id",400);
+  if (!body.initData) return fail("telegram_init_data_required",400);
+  try {
+    const auth = await requireChannel(body.initData,env);
+    if (!auth.isMember) return fail("channel_membership_required",403);
+    const ticket = await first(env.DB.prepare("SELECT id,ticket_code,subject,message,status,created_at,updated_at FROM support_tickets WHERE id=? AND telegram_user_id=? LIMIT 1").bind(ticketId,auth.user.id));
+    if (!ticket) return fail("ticket_not_found",404);
+    if (body.action === "read") {
+      const messages = await rows(env.DB.prepare("SELECT sender_role,message,created_at FROM ticket_messages WHERE ticket_id=? ORDER BY created_at ASC LIMIT 100").bind(ticketId));
+      return json({ticket,messages});
+    }
+    const message = typeof body.message === "string" ? body.message.trim().slice(0,3000) : "";
+    if (message.length < 2) return fail("message_too_short",400);
+    if (["resolved","closed"].includes(ticket.status)) return fail("ticket_is_closed",409);
+    await run(env.DB.prepare("INSERT INTO ticket_messages (ticket_id,sender_role,message) VALUES (?,'customer',?)").bind(ticketId,message));
+    await run(env.DB.prepare("UPDATE support_tickets SET status='open',updated_at=? WHERE id=?").bind(dateUtc(),ticketId));
+    return json({sent:true},201);
+  } catch(e) { return telegramError(e,"ticket_message_unavailable"); }
+}
+
+
+async function gameUser(body, env) {
+  if (!body || typeof body.initData !== "string" || !body.initData) throw new Error("telegram_init_data_required");
+  if (!env.TELEGRAM_BOT_TOKEN) throw new Error("telegram_bot_token_missing");
+  return await verifyInitData(body.initData, env.TELEGRAM_BOT_TOKEN);
+}
+
+async function ensureGameProfile(user, env) {
+  const displayName = [user.firstName, user.lastName].filter(Boolean).join(" ").slice(0,128);
+  await env.DB.batch([
+    env.DB.prepare(
+      "INSERT INTO game_profiles(telegram_user_id,username,display_name) VALUES(?,?,?) " +
+      "ON CONFLICT(telegram_user_id) DO UPDATE SET username=excluded.username, " +
+      "display_name=CASE WHEN excluded.display_name<>'' THEN excluded.display_name ELSE game_profiles.display_name END, " +
+      "updated_at=?"
+    ).bind(user.id, user.username || null, displayName, dateUtc()),
+    env.DB.prepare(
+      "INSERT INTO token_wallets(telegram_user_id) VALUES(?) ON CONFLICT(telegram_user_id) DO NOTHING"
+    ).bind(user.id)
+  ]);
+}
+
+async function gameProfile(body, env) {
+  try {
+    const user = await gameUser(body, env);
+    await ensureGameProfile(user, env);
+    const [profile, wallet] = await Promise.all([
+      first(env.DB.prepare(
+        "SELECT telegram_user_id,username,display_name,xp,elo,rank_code,created_at FROM game_profiles WHERE telegram_user_id=?"
+      ).bind(user.id)),
+      first(env.DB.prepare(
+        "SELECT balance,updated_at FROM token_wallets WHERE telegram_user_id=?"
+      ).bind(user.id))
+    ]);
+    return json({ profile, wallet:{ balance:Number(wallet?.balance || 0), updated_at:wallet?.updated_at || null } });
+  } catch (error) {
+    if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"game_profile_unavailable");
+    return fail("game_profile_unavailable",503);
+  }
+}
+
+async function wheelStatus(body, env) {
+  try {
+    const user = await gameUser(body, env);
+    await ensureGameProfile(user, env);
+    const today = new Date().toISOString().slice(0,10);
+    const [spin, wallet, config] = await Promise.all([
+      first(env.DB.prepare(
+        "SELECT spin_ref,spin_date,reward_code,token_amount,created_at FROM wheel_spins WHERE telegram_user_id=? AND spin_date=? LIMIT 1"
+      ).bind(user.id,today)),
+      first(env.DB.prepare(
+        "SELECT balance FROM token_wallets WHERE telegram_user_id=?"
+      ).bind(user.id)),
+      first(env.DB.prepare(
+        "SELECT COUNT(*) AS total FROM wheel_reward_config WHERE is_active=1"
+      ))
+    ]);
+    const configured = Number(config?.total || 0) > 0;
+    return json({
+      eligible:configured && !spin,
+      configured,
+      spin:spin || null,
+      wallet:{balance:Number(wallet?.balance || 0)},
+      spin_date:today
+    });
+  } catch (error) {
+    if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"wheel_status_unavailable");
+    return fail("wheel_status_unavailable",503);
+  }
+}
+
+
+async function gameCatalog(body, env) {
+  try {
+    const user = await gameUser(body, env);
+    await ensureGameProfile(user, env);
+    const [games, tokenPacks] = await Promise.all([
+      rows(env.DB.prepare(
+        "SELECT g.game_code,g.title_fa,g.category,g.access_tier,g.rules_version," +
+        "CASE WHEN g.access_tier='free' OR EXISTS (" +
+        "SELECT 1 FROM game_entitlements e WHERE e.telegram_user_id=? AND e.game_code=g.game_code" +
+        ") THEN 1 ELSE 0 END AS unlocked," +
+        "p.id AS product_id,p.price_stars " +
+        "FROM game_catalog g " +
+        "LEFT JOIN game_product_offers o ON o.game_code=g.game_code AND o.offer_type='game_unlock' " +
+        "LEFT JOIN products p ON p.id=o.product_id AND p.is_active=1 " +
+        "WHERE g.is_active=1 ORDER BY g.sort_order ASC,g.title_fa ASC"
+      ).bind(user.id)),
+      rows(env.DB.prepare(
+        "SELECT p.id,p.title_fa,p.description_fa,p.price_stars,o.token_amount " +
+        "FROM game_product_offers o JOIN products p ON p.id=o.product_id " +
+        "WHERE o.offer_type='token_pack' AND p.is_active=1 ORDER BY p.sort_order ASC,p.price_stars ASC"
+      ))
+    ]);
+    return json({games,token_packs:tokenPacks});
+  } catch (error) {
+    if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"game_catalog_unavailable");
+    return fail("game_catalog_unavailable",503);
+  }
+}
+
+function secureRandomInt(max) {
+  if (!Number.isSafeInteger(max) || max < 1 || max > 0x100000000) throw new RangeError("invalid_random_range");
+  const range = 0x100000000;
+  const limit = Math.floor(range / max) * max;
+  const sample = new Uint32Array(1);
+  do { crypto.getRandomValues(sample); } while (sample[0] >= limit);
+  return sample[0] % max;
+}
+
+async function spinWheel(body, env) {
+  try {
+    const user = await gameUser(body, env);
+    await ensureGameProfile(user, env);
+    const today = new Date().toISOString().slice(0,10);
+    const existing = await first(env.DB.prepare(
+      "SELECT spin_ref,spin_date,reward_code,token_amount,created_at FROM wheel_spins WHERE telegram_user_id=? AND spin_date=? LIMIT 1"
+    ).bind(user.id,today));
+    if (existing) {
+      const wallet = await first(env.DB.prepare("SELECT balance FROM token_wallets WHERE telegram_user_id=?").bind(user.id));
+      return json({ already_spun:true, spin:existing, wallet:{balance:Number(wallet?.balance || 0)} });
+    }
+
+    const rewards = await rows(env.DB.prepare(
+      "SELECT reward_code,token_amount,weight FROM wheel_reward_config WHERE is_active=1 ORDER BY reward_code"
+    ));
+    if (!rewards.length) return fail("wheel_not_configured",503);
+    const totalWeight = rewards.reduce((sum,reward)=>sum+Number(reward.weight),0);
+    if (!Number.isSafeInteger(totalWeight) || totalWeight < 1 || totalWeight > 0x100000000) return fail("wheel_configuration_invalid",503);
+    let roll = secureRandomInt(totalWeight);
+    let selected = rewards[rewards.length-1];
+    for (const reward of rewards) {
+      roll -= Number(reward.weight);
+      if (roll < 0) { selected = reward; break; }
+    }
+
+    const spinRef = crypto.randomUUID();
+    const tokenAmount = Number(selected.token_amount);
+    const ledgerRef = tokenAmount > 0 ? "wheel:" + spinRef : null;
+    const statements = [];
+    if (tokenAmount > 0) {
+      statements.push(env.DB.prepare(
+        "INSERT INTO token_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json) VALUES(?,?,?,'wheel_reward',?,?)"
+      ).bind(ledgerRef,user.id,tokenAmount,spinRef,JSON.stringify({reward_code:selected.reward_code})));
+    }
+    statements.push(env.DB.prepare(
+      "INSERT INTO wheel_spins(spin_ref,telegram_user_id,spin_date,reward_code,token_amount,ledger_entry_ref) VALUES(?,?,?,?,?,?)"
+    ).bind(spinRef,user.id,today,selected.reward_code,tokenAmount,ledgerRef));
+
+    try {
+      await env.DB.batch(statements);
+    } catch {
+      const raced = await first(env.DB.prepare(
+        "SELECT spin_ref,spin_date,reward_code,token_amount,created_at FROM wheel_spins WHERE telegram_user_id=? AND spin_date=? LIMIT 1"
+      ).bind(user.id,today)).catch(()=>null);
+      if (raced) {
+        const wallet = await first(env.DB.prepare("SELECT balance FROM token_wallets WHERE telegram_user_id=?").bind(user.id));
+        return json({ already_spun:true, spin:raced, wallet:{balance:Number(wallet?.balance || 0)} });
+      }
+      return fail("wheel_spin_unavailable",503);
+    }
+
+    const spin = await first(env.DB.prepare(
+      "SELECT spin_ref,spin_date,reward_code,token_amount,created_at FROM wheel_spins WHERE spin_ref=?"
+    ).bind(spinRef));
+    const wallet = await first(env.DB.prepare("SELECT balance FROM token_wallets WHERE telegram_user_id=?").bind(user.id));
+    return json({ already_spun:false, spin, wallet:{balance:Number(wallet?.balance || 0)} },201);
+  } catch (error) {
+    if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"wheel_spin_unavailable");
+    return fail("wheel_spin_unavailable",503);
+  }
+}
+
+function adminActorEmail(request) {
+  try {
+    const token = request.headers.get("cf-access-jwt-assertion") || "";
+    const parts = token.split(".");
+    const claims = JSON.parse(new TextDecoder().decode(decodeBase64Url(parts[1])));
+    return typeof claims.email === "string" && claims.email.includes("@") ? claims.email.slice(0,254) : "cloudflare-access-admin";
+  } catch {
+    return "cloudflare-access-admin";
+  }
+}
+
+async function adminApi(path, request, env) {
+  const authFailure = await requireAdmin(request,env);
+  if (authFailure) return authFailure;
+  if (path === "/api/admin/dashboard" && request.method === "GET") {
+    const [p,po,paid,t,d] = await Promise.all([
+      first(env.DB.prepare("SELECT count(*) AS total FROM products")),
+      first(env.DB.prepare("SELECT count(*) AS total FROM orders WHERE status='pending'")),
+      first(env.DB.prepare("SELECT count(*) AS total FROM orders WHERE status='paid'")),
+      first(env.DB.prepare("SELECT count(*) AS total FROM support_tickets WHERE status IN ('open','in_progress')")),
+      first(env.DB.prepare("SELECT count(*) AS total FROM daily_claims WHERE claim_date=date('now')"))
+    ]);
+    return json({products:p.total,pending_orders:po.total,paid_orders:paid.total,open_tickets:t.total,daily_checkins:d.total});
+  }
+  if (path === "/api/admin/products" && request.method === "GET") {
+    const products = await rows(env.DB.prepare("SELECT id,slug,title_fa,title_en,category,price_stars,delivery_mode,is_active,sort_order,created_at FROM products ORDER BY created_at DESC LIMIT 200"));
+    return json({products});
+  }
+  if (path === "/api/admin/products" && request.method === "POST") {
+    const body = await readJson(request);
+    const slug = typeof body.slug === "string" ? body.slug.trim().toLowerCase() : "";
+    const titleFa = typeof body.title_fa === "string" ? body.title_fa.trim() : "";
+    const titleEn = typeof body.title_en === "string" ? body.title_en.trim() : "";
+    const category = body.category;
+    const price = Number(body.price_stars);
+    const mode = body.delivery_mode === "instant" ? "instant" : "manual";
+    const delivery = typeof body.delivery_text === "string" ? body.delivery_text.trim() : null;
+    const categories = ["exclusive","telegram_gifts","telegram_stars","telegram_premium","telegram_services","software","gaming"];
+    if (!/^[a-z0-9-]{3,80}$/.test(slug) || titleFa.length<2 || titleEn.length<2 || !categories.includes(category) || !Number.isSafeInteger(price) || price<1 || price>100000 || (mode==="instant" && (!delivery || delivery.length>4000))) return fail("invalid_product_data",400);
+    let imageUrl = null;
+    if (typeof body.image_url === "string" && body.image_url.trim()) {
+      try { const u = new URL(body.image_url.trim()); if (u.protocol!=="https:") return fail("image_url_must_use_https",400); imageUrl=u.href.slice(0,1000); }
+      catch { return fail("invalid_image_url",400); }
+    }
+    try {
+      const result = await run(env.DB.prepare("INSERT INTO products (slug,title_fa,title_en,description_fa,description_en,category,price_stars,image_url,delivery_mode,delivery_text,is_active,sort_order) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)").bind(slug,titleFa,titleEn,String(body.description_fa||"").slice(0,2000),String(body.description_en||"").slice(0,2000),category,price,imageUrl,mode,delivery,body.is_active===true?1:0,Number.isSafeInteger(Number(body.sort_order))?Number(body.sort_order):100));
+      const product = await first(env.DB.prepare("SELECT id,slug,title_fa,title_en,price_stars,is_active FROM products WHERE id=?").bind(result.meta.last_row_id));
+      return json({product},201);
+    } catch { return fail("product_slug_exists",409); }
+  }
+  if (path === "/api/admin/orders" && request.method === "GET") {
+    const status = new URL(request.url).searchParams.get("status") || "";
+    const allowed = ["pending","paid","cancelled","refunded"];
+    const sql = status && allowed.includes(status)
+      ? "SELECT o.order_ref,o.telegram_user_id,o.telegram_username,o.amount_stars,o.status,o.delivery_status,o.created_at,o.paid_at,p.title_fa,p.title_en FROM orders o JOIN products p ON p.id=o.product_id WHERE o.status=? ORDER BY o.created_at DESC LIMIT 100"
+      : "SELECT o.order_ref,o.telegram_user_id,o.telegram_username,o.amount_stars,o.status,o.delivery_status,o.created_at,o.paid_at,p.title_fa,p.title_en FROM orders o JOIN products p ON p.id=o.product_id ORDER BY o.created_at DESC LIMIT 100";
+    const orders = await rows(status && allowed.includes(status) ? env.DB.prepare(sql).bind(status) : env.DB.prepare(sql));
+    return json({orders});
+  }
+  if (path === "/api/admin/tickets" && request.method === "GET") {
+    const status = new URL(request.url).searchParams.get("status") || "";
+    const allowed = ["open","in_progress","resolved","closed"];
+    const sql = status && allowed.includes(status)
+      ? "SELECT id,ticket_code,telegram_user_id,telegram_username,subject,message,status,created_at,updated_at FROM support_tickets WHERE status=? ORDER BY created_at DESC LIMIT 100"
+      : "SELECT id,ticket_code,telegram_user_id,telegram_username,subject,message,status,created_at,updated_at FROM support_tickets ORDER BY created_at DESC LIMIT 100";
+    const tickets = await rows(status && allowed.includes(status) ? env.DB.prepare(sql).bind(status) : env.DB.prepare(sql));
+    return json({tickets});
+  }
+  if (path === "/api/admin/games" && request.method === "GET") {
+    const games = await rows(env.DB.prepare("SELECT game_code,title_fa,category,access_tier,is_active,rules_version,sort_order,created_at,updated_at FROM game_catalog ORDER BY sort_order ASC,title_fa ASC"));
+    return json({games});
+  }
+  if (path === "/api/admin/games" && request.method === "POST") {
+    const body = await readJson(request);
+    const gameCode = typeof body.game_code === "string" ? body.game_code.trim().toLowerCase() : "";
+    const titleFa = typeof body.title_fa === "string" ? body.title_fa.trim() : "";
+    const category = body.category;
+    const accessTier = body.access_tier === "premium" ? "premium" : "free";
+    const isActive = body.is_active === true ? 1 : 0;
+    const rulesVersion = Number(body.rules_version || 1);
+    const sortOrder = Number.isSafeInteger(Number(body.sort_order)) ? Number(body.sort_order) : 100;
+    if (!/^[a-z0-9-]{3,60}$/.test(gameCode) || titleFa.length < 2 || titleFa.length > 100 || !["classic","original","arcade"].includes(category) || !Number.isSafeInteger(rulesVersion) || rulesVersion < 1 || rulesVersion > 1000) return fail("invalid_game_data",400);
+    const actor = adminActorEmail(request);
+    const requestId = crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO game_catalog(game_code,title_fa,category,access_tier,is_active,rules_version,sort_order,updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(game_code) DO UPDATE SET title_fa=excluded.title_fa,category=excluded.category,access_tier=excluded.access_tier,is_active=excluded.is_active,rules_version=excluded.rules_version,sort_order=excluded.sort_order,updated_at=excluded.updated_at").bind(gameCode,titleFa,category,accessTier,isActive,rulesVersion,sortOrder,dateUtc()),
+        env.DB.prepare("INSERT INTO admin_audit_logs(actor_email,action,entity_type,entity_id,metadata_json,request_id) VALUES(?,?,?,?,?,?)").bind(actor,"game_catalog_upsert","game",gameCode,JSON.stringify({title_fa:titleFa,category,access_tier:accessTier,is_active:isActive,rules_version:rulesVersion}),requestId)
+      ]);
+      return json({saved:true,game:{game_code:gameCode,title_fa:titleFa,category,access_tier:accessTier,is_active:isActive,rules_version:rulesVersion}});
+    } catch {
+      return fail("game_save_failed",503);
+    }
+  }
+  if (path === "/api/admin/game-offers" && request.method === "GET") {
+    const offers = await rows(env.DB.prepare("SELECT o.product_id,o.offer_type,o.token_amount,o.game_code,o.cosmetic_code,p.title_fa,p.price_stars,p.is_active FROM game_product_offers o JOIN products p ON p.id=o.product_id ORDER BY p.created_at DESC LIMIT 200"));
+    return json({offers});
+  }
+  if (path === "/api/admin/game-offers" && request.method === "POST") {
+    const body = await readJson(request);
+    const productId = Number(body.product_id);
+    const offerType = body.offer_type;
+    const tokenAmount = offerType === "token_pack" ? Number(body.token_amount) : null;
+    const gameCode = offerType === "game_unlock" && typeof body.game_code === "string" ? body.game_code.trim().toLowerCase() : null;
+    const cosmeticCode = offerType === "cosmetic" && typeof body.cosmetic_code === "string" ? body.cosmetic_code.trim() : null;
+    if (!Number.isSafeInteger(productId) || productId < 1 || !["token_pack","game_unlock","cosmetic"].includes(offerType)) return fail("invalid_game_offer",400);
+    if (offerType === "token_pack" && (!Number.isSafeInteger(tokenAmount) || tokenAmount < 1 || tokenAmount > 1000000)) return fail("invalid_token_pack",400);
+    if (offerType === "game_unlock" && (!gameCode || !/^[a-z0-9-]{3,60}$/.test(gameCode))) return fail("invalid_game_unlock",400);
+    if (offerType === "cosmetic" && (!cosmeticCode || cosmeticCode.length > 80 || !/^[a-z0-9_-]+$/.test(cosmeticCode))) return fail("invalid_cosmetic_offer",400);
+    const product = await first(env.DB.prepare("SELECT id,category,is_active FROM products WHERE id=? LIMIT 1").bind(productId));
+    if (!product || Number(product.is_active) !== 1 || product.category !== "gaming") return fail("active_gaming_product_required",400);
+    if (offerType === "game_unlock") {
+      const game = await first(env.DB.prepare("SELECT game_code,access_tier FROM game_catalog WHERE game_code=? LIMIT 1").bind(gameCode));
+      if (!game || game.access_tier !== "premium") return fail("premium_game_not_found",404);
+    }
+    const actor = adminActorEmail(request);
+    const requestId = crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO game_product_offers(product_id,offer_type,token_amount,game_code,cosmetic_code) VALUES(?,?,?,?,?) ON CONFLICT(product_id) DO UPDATE SET offer_type=excluded.offer_type,token_amount=excluded.token_amount,game_code=excluded.game_code,cosmetic_code=excluded.cosmetic_code").bind(productId,offerType,tokenAmount,gameCode,cosmeticCode),
+        env.DB.prepare("INSERT INTO admin_audit_logs(actor_email,action,entity_type,entity_id,metadata_json,request_id) VALUES(?,?,?,?,?,?)").bind(actor,"game_offer_upsert","game_offer",String(productId),JSON.stringify({offer_type:offerType,token_amount:tokenAmount,game_code:gameCode,cosmetic_code:cosmeticCode}),requestId)
+      ]);
+      return json({saved:true,offer:{product_id:productId,offer_type:offerType,token_amount:tokenAmount,game_code:gameCode,cosmetic_code:cosmeticCode}});
+    } catch {
+      return fail("game_offer_save_failed",503);
+    }
+  }
+  if (path === "/api/admin/wheel/rewards" && request.method === "GET") {
+    const rewards = await rows(env.DB.prepare("SELECT reward_code,token_amount,weight,is_active,updated_at FROM wheel_reward_config ORDER BY reward_code"));
+    return json({rewards});
+  }
+  if (path === "/api/admin/wheel/rewards" && request.method === "POST") {
+    const body = await readJson(request);
+    const rewardCode = typeof body.reward_code === "string" ? body.reward_code.trim().toLowerCase() : "";
+    const tokenAmount = Number(body.token_amount);
+    const weight = Number(body.weight);
+    const isActive = body.is_active === false ? 0 : 1;
+    if (!/^[a-z0-9_-]{2,40}$/.test(rewardCode) || !Number.isSafeInteger(tokenAmount) || tokenAmount < 0 || tokenAmount > 100000 || !Number.isSafeInteger(weight) || weight < 1 || weight > 100000) return fail("invalid_wheel_reward",400);
+    const actor = adminActorEmail(request);
+    const requestId = crypto.randomUUID();
+    try {
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO wheel_reward_config(reward_code,token_amount,weight,is_active,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(reward_code) DO UPDATE SET token_amount=excluded.token_amount,weight=excluded.weight,is_active=excluded.is_active,updated_at=excluded.updated_at").bind(rewardCode,tokenAmount,weight,isActive,dateUtc()),
+        env.DB.prepare("INSERT INTO admin_audit_logs(actor_email,action,entity_type,entity_id,metadata_json,request_id) VALUES(?,?,?,?,?,?)").bind(actor,"wheel_reward_upsert","wheel_reward",rewardCode,JSON.stringify({token_amount:tokenAmount,weight,is_active:isActive}),requestId)
+      ]);
+      return json({saved:true,reward:{reward_code:rewardCode,token_amount:tokenAmount,weight,is_active:isActive}});
+    } catch {
+      return fail("wheel_reward_save_failed",503);
+    }
+  }
+  if (path === "/api/admin/telegram-status" && request.method === "GET") return await telegramStatus(request,env);
+  if (path === "/api/admin/telegram-webhook" && request.method === "POST") {
+    if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET || !appUrl(env)) return fail("telegram_setup_required",503);
+    const url = appUrl(env) + "/api/telegram/webhook";
+    try {
+      const configured = await telegramCall(env.TELEGRAM_BOT_TOKEN,"setWebhook",{url,secret_token:env.TELEGRAM_WEBHOOK_SECRET,allowed_updates:["message","pre_checkout_query"],drop_pending_updates:false});
+      await telegramCall(env.TELEGRAM_BOT_TOKEN,"setMyCommands",{commands:[
+        {command:"start",description:"شروع و منوی اصلی"},{command:"games",description:"ورود به بازی‌ها"},{command:"profile",description:"پروفایل و توکن‌ها"},{command:"wheel",description:"گردونه روزانه"},{command:"store",description:"فروشگاه دیجیتال"},{command:"help",description:"راهنمای استفاده"},{command:"support",description:"پشتیبانی"},{command:"terms",description:"شرایط استفاده"},{command:"paysupport",description:"پشتیبانی پرداخت"}
+      ]});
+      await telegramCall(env.TELEGRAM_BOT_TOKEN,"setChatMenuButton",{menu_button:{type:"web_app",text:"SW4G Games",web_app:{url:appUrl(env)+"/arcade.html"}}});
+      return json({configured:configured===true,webhook_url:url});
+    } catch { return fail("telegram_webhook_setup_failed",502); }
+  }
+  return fail("admin_route_not_found",404);
+}
+
+async function webhook(request, env) {
+  if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_WEBHOOK_SECRET) return fail("telegram_setup_required",503);
+  if (!safeEqual(request.headers.get("x-telegram-bot-api-secret-token") || "",env.TELEGRAM_WEBHOOK_SECRET)) return fail("webhook_unauthorized",401);
+  const update = await readJson(request);
+  if (!Number.isSafeInteger(Number(update.update_id))) return fail("invalid_update",400);
+  const id = Number(update.update_id);
+  const type = update.pre_checkout_query ? "pre_checkout_query" : (update.message && update.message.successful_payment ? "successful_payment" : "other");
+  const inserted = await run(env.DB.prepare("INSERT INTO telegram_updates(update_id,update_type) VALUES(?,?) ON CONFLICT(update_id) DO NOTHING").bind(id,type));
+  if (!inserted.meta.changes) return json({ok:true,duplicate:true});
+  try {
+    const msg = update.message;
+    if (msg && typeof msg.text === "string" && msg.chat && msg.chat.id) {
+      const command = msg.text.trim().split(/\\s+/)[0].split("@")[0];
+      const storeUrl = appUrl(env);
+      const gameUrl = storeUrl + "/arcade.html";
+      const replies = {
+        "/start": {text:"🎮 به دنیای بازی‌های SW4G خوش آمدی!\\n\\nبازی‌های کارتی کلاسیک و اختصاصی، مأموریت‌ها، گردونه روزانه و رتبه‌بندی در راه‌اند.\\n\\nبرای شروع، وارد آرکید شو.",markup:{inline_keyboard:[[{text:"🎴 ورود به SW4G Games",web_app:{url:gameUrl}}],[{text:"🎁 گردونه روزانه",web_app:{url:gameUrl+"?open=wheel"}},{text:"🏆 پروفایل",web_app:{url:gameUrl+"?open=profile"}}],[{text:"🛍 فروشگاه",web_app:{url:storeUrl}}],[{text:"📡 کانال رسمی",url:"https://t.me/Lil_SW4G"}]]}},
+        "/games": {text:"🎴 آرکید SW4G آماده ورود است.",markup:{inline_keyboard:[[{text:"باز کردن بازی‌ها",web_app:{url:gameUrl}}]]}},
+        "/store": {text:"فروشگاه SW4G برای محصولات دیجیتال در دسترس است.",markup:{inline_keyboard:[[{text:"باز کردن فروشگاه",web_app:{url:storeUrl}}]]}},
+        "/support": {text:"برای پشتیبانی، درخواستت را از بخش پشتیبانی SW4G ثبت کن.",markup:{inline_keyboard:[[{text:"باز کردن پشتیبانی",web_app:{url:storeUrl+"/#support"}}]]}}
+      };
+      if (replies[command]) await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:replies[command].text,reply_markup:replies[command].markup});
+      else if (command === "/profile") {
+        const sender = msg.from;
+        if (!sender || !Number.isSafeInteger(Number(sender.id))) throw new Error("telegram_sender_invalid");
+        const user = {id:String(sender.id),username:typeof sender.username==="string"?sender.username:null,firstName:typeof sender.first_name==="string"?sender.first_name:"",lastName:typeof sender.last_name==="string"?sender.last_name:""};
+        await ensureGameProfile(user,env);
+        const wallet = await first(env.DB.prepare("SELECT balance FROM token_wallets WHERE telegram_user_id=?").bind(user.id));
+        await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"🏆 پروفایل SW4G\\nموجودی توکن: "+Number(wallet?.balance||0)+"\\nبرای دیدن رتبه و آمار کامل، مینی‌اپ را باز کن.",reply_markup:{inline_keyboard:[[{text:"مشاهده پروفایل",web_app:{url:gameUrl+"?open=profile"}}]]}});
+      }
+      else if (command === "/wheel") await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"🎁 گردونه روزانه SW4G فقط از داخل آرکید قابل استفاده است.",reply_markup:{inline_keyboard:[[{text:"باز کردن گردونه",web_app:{url:gameUrl+"?open=wheel"}}]]}});
+      else if (command === "/help") await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"راهنمای SW4G\\n\\n/start  منوی اصلی\\n/games  ورود به بازی‌ها\\n/profile  پروفایل و موجودی توکن\\n/wheel  گردونه روزانه\\n/store  فروشگاه\\n/support  پشتیبانی"});
+      else if (command === "/terms") await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"شرایط استفاده، بازی‌ها، پرداخت با Telegram Stars و پشتیبانی در مینی‌اپ SW4G نمایش داده می‌شود: "+storeUrl+"/terms.html"});
+      else if (command === "/paysupport") await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"برای پیگیری پرداخت، شماره سفارش و شرح مشکل را از بخش پشتیبانی مینی‌اپ SW4G ارسال کن.",reply_markup:{inline_keyboard:[[{text:"بازکردن پشتیبانی SW4G",web_app:{url:storeUrl+"/#support"}}]]}});
+    }
+        if (update.pre_checkout_query) {
+      const q = update.pre_checkout_query;
+      const orderCheck = await first(env.DB.prepare("SELECT order_ref,product_id FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency=? AND telegram_user_id=? LIMIT 1").bind(q.invoice_payload,Number(q.total_amount),q.currency,String(q.from && q.from.id || "")));
+      let valid = q.currency === "XTR" && !!orderCheck;
+      if (valid) {
+        const product = await first(env.DB.prepare("SELECT is_active FROM products WHERE id=? LIMIT 1").bind(orderCheck.product_id));
+        valid = Number(product?.is_active) === 1;
+      }
+      if (valid) {
+        const offer = await first(env.DB.prepare("SELECT offer_type,game_code FROM game_product_offers WHERE product_id=? LIMIT 1").bind(orderCheck.product_id));
+        if (offer?.offer_type === "game_unlock") {
+          const owned = await first(env.DB.prepare("SELECT id FROM game_entitlements WHERE telegram_user_id=? AND game_code=? LIMIT 1").bind(String(q.from.id),offer.game_code));
+          if (owned) valid = false;
+        }
+      }
+      await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerPreCheckoutQuery",{
+        pre_checkout_query_id:q.id,
+        ok:valid,
+        ...(valid?{}:{error_message:"این سفارش معتبر یا آماده پرداخت نیست. لطفاً دوباره تلاش کنید."})
+      });
+    }
+    const payment = update.message && update.message.successful_payment;
+    if (payment) {
+      if (payment.currency !== "XTR") throw new Error("unexpected_payment_currency");
+      const userId = String(update.message.from && update.message.from.id || "");
+      let order = await first(env.DB.prepare(
+        "SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1"
+      ).bind(payment.invoice_payload,Number(payment.total_amount),userId));
+      if (order) {
+        const paid = await run(env.DB.prepare(
+          "UPDATE orders SET status='paid',telegram_payment_charge_id=?,paid_at=? WHERE order_ref=? AND status='pending'"
+        ).bind(payment.telegram_payment_charge_id,dateUtc(),order.order_ref));
+        if (!paid.meta.changes) order = null;
+      }
+      if (!order) {
+        order = await first(env.DB.prepare(
+          "SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='paid' AND delivery_status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1"
+        ).bind(payment.invoice_payload,Number(payment.total_amount),userId));
+      }
+      if (order) {
+        const sender = update.message && update.message.from || {};
+        const profileUser = {
+          id:String(order.telegram_user_id),
+          username:typeof sender.username==="string"?sender.username:null,
+          firstName:typeof sender.first_name==="string"?sender.first_name:"",
+          lastName:typeof sender.last_name==="string"?sender.last_name:""
+        };
+        await ensureGameProfile(profileUser,env);
+        const offer = await first(env.DB.prepare(
+          "SELECT offer_type,token_amount,game_code,cosmetic_code FROM game_product_offers WHERE product_id=? LIMIT 1"
+        ).bind(order.product_id));
+        let messageText = "";
+        let deliveryStatus = "delivered";
+        if (offer && offer.offer_type === "token_pack") {
+          const amount = Number(offer.token_amount);
+          await run(env.DB.prepare(
+            "INSERT OR IGNORE INTO token_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json) VALUES(?,?,?,'token_pack_purchase',?,?)"
+          ).bind("purchase:"+order.order_ref,order.telegram_user_id,amount,order.order_ref,JSON.stringify({order_ref:order.order_ref,product_id:order.product_id})));
+          const wallet = await first(env.DB.prepare("SELECT balance FROM token_wallets WHERE telegram_user_id=?").bind(order.telegram_user_id));
+          messageText = "پرداخت با موفقیت تأیید شد. "+amount+" توکن به حساب SW4G اضافه شد. موجودی فعلی: "+Number(wallet?.balance||0);
+        } else if (offer && offer.offer_type === "game_unlock") {
+          const game = await first(env.DB.prepare("SELECT title_fa FROM game_catalog WHERE game_code=? LIMIT 1").bind(offer.game_code));
+          await run(env.DB.prepare(
+            "INSERT OR IGNORE INTO game_entitlements(telegram_user_id,game_code,source_order_ref) VALUES(?,?,?)"
+          ).bind(order.telegram_user_id,offer.game_code,order.order_ref));
+          messageText = "دسترسی بازی "+String(game?.title_fa||offer.game_code)+" برای حساب SW4G فعال شد.";
+        } else if (offer && offer.offer_type === "cosmetic") {
+          await run(env.DB.prepare(
+            "INSERT OR IGNORE INTO player_cosmetics(telegram_user_id,cosmetic_code,source_order_ref) VALUES(?,?,?)"
+          ).bind(order.telegram_user_id,offer.cosmetic_code,order.order_ref));
+          messageText = "آیتم ظاهری "+offer.cosmetic_code+" با موفقیت به حساب SW4G اضافه شد.";
+        } else {
+          const product = await first(env.DB.prepare("SELECT title_fa,delivery_mode,delivery_text FROM products WHERE id=? LIMIT 1").bind(order.product_id));
+          const instant = product && product.delivery_mode === "instant" && product.delivery_text;
+          messageText = instant
+            ? "پرداخت شما با موفقیت تأیید شد.\\n\\n" + product.delivery_text
+            : "پرداخت شما با موفقیت تأیید شد.\\nشماره سفارش: " + order.order_ref + "\\nتیم پشتیبانی برای تکمیل سفارش پیگیری می‌کند.";
+          deliveryStatus = instant ? "delivered" : "manual_review";
+        }
+        const payload = JSON.stringify({source:"telegram",charge_id:payment.telegram_payment_charge_id,offer_type:offer?.offer_type||"catalog"});
+        await run(env.DB.prepare(
+          "INSERT OR IGNORE INTO order_events(order_ref,event_key,event_type,amount_stars,currency,payload_json) VALUES(?,?,'payment_confirmed',?,'XTR',?)"
+        ).bind(order.order_ref,"order:"+order.order_ref+":payment_confirmed",Number(payment.total_amount),payload));
+        await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:Number(order.telegram_user_id),text:messageText});
+        const deliveryEventType = deliveryStatus === "delivered" ? "delivery_sent" : "delivery_manual_review";
+        await run(env.DB.prepare(
+          "INSERT OR IGNORE INTO order_events(order_ref,event_key,event_type,amount_stars,currency,payload_json) VALUES(?,?,?,?, 'XTR',?)"
+        ).bind(order.order_ref,"order:"+order.order_ref+":"+deliveryEventType,deliveryEventType,Number(payment.total_amount),payload));
+        await run(env.DB.prepare("UPDATE orders SET delivery_status=? WHERE order_ref=? AND delivery_status='pending'").bind(deliveryStatus,order.order_ref));
+      }
+    }
+    return json({ok:true});
+  } catch {
+    await run(env.DB.prepare("DELETE FROM telegram_updates WHERE update_id=?").bind(id)).catch(()=>{});
+    return fail("webhook_processing_failed",500);
+  }
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const path = url.pathname;
+    try {
+      if (path === "/api/catalog" && request.method === "GET") return await catalog(env);
+      if (path === "/api/game/profile" && request.method === "POST") return await gameProfile(await readJson(request),env);
+      if (path === "/api/game/catalog" && request.method === "POST") return await gameCatalog(await readJson(request),env);
+      if (path === "/api/game/wheel/status" && request.method === "POST") return await wheelStatus(await readJson(request),env);
+      if (path === "/api/game/wheel/spin" && request.method === "POST") return await spinWheel(await readJson(request),env);
+      if (path === "/api/telegram/health" && request.method === "GET") return await telegramHealth(env);
+      if (request.method === "OPTIONS" && path.startsWith("/api/")) return new Response(null,{status:204,headers:{"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"content-type,x-telegram-bot-api-secret-token"}});
+      if (path === "/api/telegram/webhook" && request.method === "POST") return await webhook(request,env);
+      if (path === "/api/telegram/membership" && request.method === "POST") return await membership(await readJson(request),env);
+      if (path === "/api/daily-claim" && request.method === "POST") return await dailyClaim(await readJson(request),env);
+      if (path === "/api/orders/create" && request.method === "POST") return await createOrder(await readJson(request),env);
+      if (path === "/api/orders/mine" && request.method === "POST") return await myOrders(await readJson(request),env);
+      if (path === "/api/tickets" && request.method === "POST") return await createTicket(await readJson(request),env);
+      if (path === "/api/tickets/mine" && request.method === "POST") return await ticketsMine(await readJson(request),env);
+      const ticketMatch = path.match(/^\/api\/tickets\/(\d+)$/);
+      if (ticketMatch && request.method === "POST") return await ticketById(ticketMatch[1],await readJson(request),env);
+      if (path.startsWith("/api/admin/")) return await adminApi(path,request,env);
+      if (path.startsWith("/api/")) return fail("api_route_not_found",404);
+      return env.ASSETS.fetch(request);
+    } catch(e) {
+      if (e.message === "body_too_large") return fail("request_too_large",413);
+      if (e.message === "invalid_json") return fail("invalid_json",400);
+      return fail("internal_error",500);
+    }
+  }
+};
