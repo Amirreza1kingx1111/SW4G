@@ -357,18 +357,25 @@ async function gameCatalog(body, env) {
   try {
     const user = await gameUser(body, env);
     await ensureGameProfile(user, env);
-    const games = await rows(env.DB.prepare(
-      "SELECT g.game_code,g.title_fa,g.category,g.access_tier,g.rules_version," +
-      "CASE WHEN g.access_tier='free' OR EXISTS (" +
-      "SELECT 1 FROM game_entitlements e WHERE e.telegram_user_id=? AND e.game_code=g.game_code" +
-      ") THEN 1 ELSE 0 END AS unlocked," +
-      "p.id AS product_id,p.price_stars " +
-      "FROM game_catalog g " +
-      "LEFT JOIN game_product_offers o ON o.game_code=g.game_code AND o.offer_type='game_unlock' " +
-      "LEFT JOIN products p ON p.id=o.product_id AND p.is_active=1 " +
-      "WHERE g.is_active=1 ORDER BY g.sort_order ASC,g.title_fa ASC"
-    ).bind(user.id));
-    return json({games});
+    const [games, tokenPacks] = await Promise.all([
+      rows(env.DB.prepare(
+        "SELECT g.game_code,g.title_fa,g.category,g.access_tier,g.rules_version," +
+        "CASE WHEN g.access_tier='free' OR EXISTS (" +
+        "SELECT 1 FROM game_entitlements e WHERE e.telegram_user_id=? AND e.game_code=g.game_code" +
+        ") THEN 1 ELSE 0 END AS unlocked," +
+        "p.id AS product_id,p.price_stars " +
+        "FROM game_catalog g " +
+        "LEFT JOIN game_product_offers o ON o.game_code=g.game_code AND o.offer_type='game_unlock' " +
+        "LEFT JOIN products p ON p.id=o.product_id AND p.is_active=1 " +
+        "WHERE g.is_active=1 ORDER BY g.sort_order ASC,g.title_fa ASC"
+      ).bind(user.id)),
+      rows(env.DB.prepare(
+        "SELECT p.id,p.title_fa,p.description_fa,p.price_stars,o.token_amount " +
+        "FROM game_product_offers o JOIN products p ON p.id=o.product_id " +
+        "WHERE o.offer_type='token_pack' AND p.is_active=1 ORDER BY p.sort_order ASC,p.price_stars ASC"
+      ))
+    ]);
+    return json({games,token_packs:tokenPacks});
   } catch (error) {
     if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"game_catalog_unavailable");
     return fail("game_catalog_unavailable",503);
