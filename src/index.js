@@ -650,8 +650,19 @@ async function webhook(request, env) {
     }
         if (update.pre_checkout_query) {
       const q = update.pre_checkout_query;
-      const orderCheck = await first(env.DB.prepare("SELECT order_ref FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency=? AND telegram_user_id=? LIMIT 1").bind(q.invoice_payload,Number(q.total_amount),q.currency,String(q.from && q.from.id || "")));
-      const valid = q.currency === "XTR" && !!orderCheck;
+      const orderCheck = await first(env.DB.prepare("SELECT order_ref,product_id FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency=? AND telegram_user_id=? LIMIT 1").bind(q.invoice_payload,Number(q.total_amount),q.currency,String(q.from && q.from.id || "")));
+      let valid = q.currency === "XTR" && !!orderCheck;
+      if (valid) {
+        const product = await first(env.DB.prepare("SELECT is_active FROM products WHERE id=? LIMIT 1").bind(orderCheck.product_id));
+        valid = Number(product?.is_active) === 1;
+      }
+      if (valid) {
+        const offer = await first(env.DB.prepare("SELECT offer_type,game_code FROM game_product_offers WHERE product_id=? LIMIT 1").bind(orderCheck.product_id));
+        if (offer?.offer_type === "game_unlock") {
+          const owned = await first(env.DB.prepare("SELECT id FROM game_entitlements WHERE telegram_user_id=? AND game_code=? LIMIT 1").bind(String(q.from.id),offer.game_code));
+          if (owned) valid = false;
+        }
+      }
       await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerPreCheckoutQuery",{
         pre_checkout_query_id:q.id,
         ok:valid,
