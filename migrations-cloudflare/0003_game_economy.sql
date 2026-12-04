@@ -96,7 +96,10 @@ CREATE TABLE IF NOT EXISTS game_catalog (
 INSERT OR IGNORE INTO game_catalog
   (game_code, title_fa, category, access_tier, is_active, rules_version, sort_order)
 VALUES
-  ('seven-khabith', 'هفت‌خبیث SW4G', 'classic', 'free', 1, 1, 10);
+  ('seven-khabith', 'هفت‌خبیث SW4G', 'classic', 'free', 1, 1, 10),
+  ('hokm', 'حکم', 'classic', 'premium', 0, 1, 20),
+  ('rami', 'رامی', 'classic', 'premium', 0, 1, 30),
+  ('trap-chess', 'ترپ چس', 'original', 'premium', 0, 1, 100);
 
 CREATE TABLE IF NOT EXISTS game_product_offers (
   product_id INTEGER PRIMARY KEY REFERENCES products(id) ON DELETE RESTRICT,
@@ -112,6 +115,9 @@ CREATE TABLE IF NOT EXISTS game_product_offers (
     (offer_type = 'cosmetic' AND token_amount IS NULL AND game_code IS NULL AND length(cosmetic_code) BETWEEN 1 AND 80)
   )
 );
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_game_product_offers_game_unlock
+  ON game_product_offers(game_code) WHERE offer_type = 'game_unlock';
 
 CREATE TABLE IF NOT EXISTS game_entitlements (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
