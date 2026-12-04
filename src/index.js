@@ -662,7 +662,20 @@ async function webhook(request, env) {
     if (payment) {
       if (payment.currency !== "XTR") throw new Error("unexpected_payment_currency");
       const userId = String(update.message.from && update.message.from.id || "");
-      let order = await first(env.DB.prepare("SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1").bind(payment.invoice_payload,Number(payment.total_amount),userId));
+      let order = await first(env.DB.prepare(
+        "SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1"
+      ).bind(payment.invoice_payload,Number(payment.total_amount),userId));
+      if (order) {
+        const paid = await run(env.DB.prepare(
+          "UPDATE orders SET status='paid',telegram_payment_charge_id=?,paid_at=? WHERE order_ref=? AND status='pending'"
+        ).bind(payment.telegram_payment_charge_id,dateUtc(),order.order_ref));
+        if (!paid.meta.changes) order = null;
+      }
+      if (!order) {
+        order = await first(env.DB.prepare(
+          "SELECT order_ref,telegram_user_id,product_id FROM orders WHERE invoice_payload=? AND status='paid' AND delivery_status='pending' AND amount_stars=? AND currency='XTR' AND telegram_user_id=? LIMIT 1"
+        ).bind(payment.invoice_payload,Number(payment.total_amount),userId));
+      }
       if (order) {
         const sender = update.message && update.message.from || {};
         const profileUser = {
@@ -708,9 +721,10 @@ async function webhook(request, env) {
           "INSERT OR IGNORE INTO order_events(order_ref,event_key,event_type,amount_stars,currency,payload_json) VALUES(?,?,'payment_confirmed',?,'XTR',?)"
         ).bind(order.order_ref,"order:"+order.order_ref+":payment_confirmed",Number(payment.total_amount),payload));
         await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:Number(order.telegram_user_id),text:messageText});
+        const deliveryEventType = deliveryStatus === "delivered" ? "delivery_sent" : "delivery_manual_review";
         await run(env.DB.prepare(
-          "INSERT OR IGNORE INTO order_events(order_ref,event_key,event_type,amount_stars,currency,payload_json) VALUES(?,?,'delivery_sent',?,'XTR',?)"
-        ).bind(order.order_ref,"order:"+order.order_ref+":delivery_sent",Number(payment.total_amount),payload));
+          "INSERT OR IGNORE INTO order_events(order_ref,event_key,event_type,amount_stars,currency,payload_json) VALUES(?,?,?,?, 'XTR',?)"
+        ).bind(order.order_ref,"order:"+order.order_ref+":"+deliveryEventType,deliveryEventType,Number(payment.total_amount),payload));
         await run(env.DB.prepare("UPDATE orders SET delivery_status=? WHERE order_ref=? AND delivery_status='pending'").bind(deliveryStatus,order.order_ref));
       }
     }
