@@ -322,15 +322,25 @@ async function wheelStatus(body, env) {
     const user = await gameUser(body, env);
     await ensureGameProfile(user, env);
     const today = new Date().toISOString().slice(0,10);
-    const [spin, wallet] = await Promise.all([
+    const [spin, wallet, config] = await Promise.all([
       first(env.DB.prepare(
         "SELECT spin_ref,spin_date,reward_code,token_amount,created_at FROM wheel_spins WHERE telegram_user_id=? AND spin_date=? LIMIT 1"
       ).bind(user.id,today)),
       first(env.DB.prepare(
         "SELECT balance FROM token_wallets WHERE telegram_user_id=?"
-      ).bind(user.id))
+      ).bind(user.id)),
+      first(env.DB.prepare(
+        "SELECT COUNT(*) AS total FROM wheel_reward_config WHERE is_active=1"
+      ))
     ]);
-    return json({ eligible:!spin, spin:spin || null, wallet:{balance:Number(wallet?.balance || 0)}, spin_date:today });
+    const configured = Number(config?.total || 0) > 0;
+    return json({
+      eligible:configured && !spin,
+      configured,
+      spin:spin || null,
+      wallet:{balance:Number(wallet?.balance || 0)},
+      spin_date:today
+    });
   } catch (error) {
     if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"wheel_status_unavailable");
     return fail("wheel_status_unavailable",503);
