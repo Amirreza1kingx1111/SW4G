@@ -748,7 +748,7 @@ async function webhook(request, env) {
       const storeUrl = appUrl(env);
       const gameUrl = storeUrl + "/arcade.html";
       const replies = {
-        "/start": {text:"🎮 به دنیای بازی‌های SW4G خوش آمدی!\\n\\nبازی‌های کارتی کلاسیک و اختصاصی، مأموریت‌ها، گردونه روزانه و رتبه‌بندی در راه‌اند.\\n\\nبرای شروع، وارد آرکید شو.",markup:{inline_keyboard:[[{text:"🎴 ورود به SW4G Games",web_app:{url:gameUrl}}],[{text:"🎁 گردونه روزانه",web_app:{url:gameUrl+"?open=wheel"}},{text:"🏆 پروفایل",web_app:{url:gameUrl+"?open=profile"}}],[{text:"🛍 فروشگاه",web_app:{url:storeUrl}}],[{text:"📡 کانال رسمی",url:"https://t.me/Lil_SW4G"}]]}},
+        "/start": {text:"🎮 به دنیای بازی‌های SW4G خوش آمدی!\\n\\nبازی‌های کارتی، آرکید و آرنای انیمه‌ای در دسترس‌اند.\\n\\nبرای احضار کاراکتر رایگان از /summon و برای کلکسیون از /collection استفاده کن.",markup:{inline_keyboard:[[{text:"⚔️ ورود به Anime Arena",web_app:{url:storeUrl+"/anime-arena.html"}}],[{text:"🎴 ورود به SW4G Games",web_app:{url:gameUrl}}],[{text:"🎁 گردونه روزانه",web_app:{url:gameUrl+"?open=wheel"}},{text:"🏆 پروفایل",web_app:{url:gameUrl+"?open=profile"}}],[{text:"🛍 فروشگاه",web_app:{url:storeUrl}}],[{text:"📡 کانال رسمی",url:"https://t.me/Lil_SW4G"}]]}},
         "/games": {text:"🎴 آرکید SW4G آماده ورود است.",markup:{inline_keyboard:[[{text:"باز کردن بازی‌ها",web_app:{url:gameUrl}}]]}},
         "/store": {text:"فروشگاه SW4G برای محصولات دیجیتال در دسترس است.",markup:{inline_keyboard:[[{text:"باز کردن فروشگاه",web_app:{url:storeUrl}}]]}},
         "/support": {text:"برای پشتیبانی، درخواستت را از بخش پشتیبانی SW4G ثبت کن.",markup:{inline_keyboard:[[{text:"باز کردن پشتیبانی",web_app:{url:storeUrl+"/#support"}}]]}}
@@ -792,7 +792,7 @@ async function webhook(request, env) {
         await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"🏆 پروفایل SW4G\\nموجودی توکن: "+Number(wallet?.balance||0)+"\\nبرای دیدن رتبه و آمار کامل، مینی‌اپ را باز کن.",reply_markup:{inline_keyboard:[[{text:"مشاهده پروفایل",web_app:{url:gameUrl+"?open=profile"}}]]}});
       }
       else if (command === "/wheel") await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"🎁 گردونه روزانه SW4G فقط از داخل آرکید قابل استفاده است.",reply_markup:{inline_keyboard:[[{text:"باز کردن گردونه",web_app:{url:gameUrl+"?open=wheel"}}]]}});
-      else if (command === "/help") await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"راهنمای SW4G\\n\\n/start  منوی اصلی\\n/games  ورود به بازی‌ها\\n/profile  پروفایل و موجودی توکن\\n/wheel  گردونه روزانه\\n/store  فروشگاه\\n/support  پشتیبانی"});
+      else if (command === "/help") await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"راهنمای SW4G\\n\\n/start  منوی اصلی\\n/games  ورود به بازی‌ها\\n/anime  آرنای انیمه\\n/summon  احضار رایگان روزانه\\n/collection  کلکسیون کاراکترها\\n/profile  پروفایل و موجودی توکن\\n/wheel  گردونه روزانه\\n/store  فروشگاه\\n/support  پشتیبانی"});
       else if (command === "/terms") await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"شرایط استفاده، بازی‌ها، پرداخت با Telegram Stars و پشتیبانی در مینی‌اپ SW4G نمایش داده می‌شود: "+storeUrl+"/terms.html"});
       else if (command === "/paysupport") await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"برای پیگیری پرداخت، شماره سفارش و شرح مشکل را از بخش پشتیبانی مینی‌اپ SW4G ارسال کن.",reply_markup:{inline_keyboard:[[{text:"بازکردن پشتیبانی SW4G",web_app:{url:storeUrl+"/#support"}}]]}});
     }
