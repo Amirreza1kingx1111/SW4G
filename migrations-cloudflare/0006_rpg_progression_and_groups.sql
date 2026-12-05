@@ -125,18 +125,18 @@ VALUES
 ('tidal-guard','سپر جزرومد','Tidal Guard','rare','water',110,10,8),
 ('gale-step','گام توفانی','Gale Step','epic','wind',190,15,14),
 ('thunder-lance','نیزه صاعقه','Thunder Lance','epic','lightning',220,15,16),
-('eclipse-chain','زنجیر کسوف','legendary','shadow','shadow',340,20,24),
+('eclipse-chain','زنجیر کسوف','Eclipse Chain','legendary','shadow',340,20,24),
 ('astral-breaker','شکننده اختر','Astral Breaker','mythic','arcane',520,30,40);
 
 -- Every newly created profile receives a starter crystal balance exactly once.
 CREATE TRIGGER IF NOT EXISTS trg_game_profile_upgrade_wallet
 AFTER INSERT ON game_profiles BEGIN
-  INSERT OR IGNORE INTO game_upgrade_wallets(telegram_user_id,crystals) VALUES(NEW.telegram_user_id,100);
+  INSERT OR IGNORE INTO game_upgrade_wallets(telegram_user_id,crystals) VALUES(NEW.telegram_user_id,0);
   INSERT OR IGNORE INTO game_upgrade_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json)
     VALUES('starter:'||NEW.telegram_user_id,NEW.telegram_user_id,100,'starter_grant','profile:'||NEW.telegram_user_id,'{"source":"new_profile"}');
 END;
 INSERT OR IGNORE INTO game_upgrade_wallets(telegram_user_id,crystals)
-SELECT telegram_user_id,100 FROM game_profiles;
+SELECT telegram_user_id,0 FROM game_profiles;
 INSERT OR IGNORE INTO game_upgrade_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json)
 SELECT 'starter:'||telegram_user_id,telegram_user_id,100,'starter_grant','profile:'||telegram_user_id,'{"source":"migration_backfill"}'
 FROM game_profiles;
