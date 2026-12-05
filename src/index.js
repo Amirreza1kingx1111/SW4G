@@ -317,7 +317,8 @@ async function gameProfile(body, env) {
         "SELECT balance,updated_at FROM token_wallets WHERE telegram_user_id=?"
       ).bind(user.id))
     ]);
-    return json({ profile, wallet:{ balance:Number(wallet?.balance || 0), updated_at:wallet?.updated_at || null } });
+    const progress=getPlayerProgress(Number(profile?.xp||0));
+    return json({ profile:{...profile,level:progress.level,level_progress:progress.progress_percent,xp_to_next_level:Math.max(0,progress.total_xp_for_next_level-progress.xp)}, wallet:{ balance:Number(wallet?.balance || 0), updated_at:wallet?.updated_at || null } });
   } catch (error) {
     if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"game_profile_unavailable");
     return fail("game_profile_unavailable",503);
