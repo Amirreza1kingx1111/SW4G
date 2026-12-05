@@ -65,3 +65,9 @@
 .premium-empty{padding:14px;border:1px dashed #ffffff25;border-radius:14px;color:#b9c1cf}
 .premium-terms{margin-top:22px;color:#9da7b7;font-size:12px;line-height:1.9}
 @media(max-width:520px){.premium-zone{padding:17px;border-radius:20px}.premium-grid{grid-template-columns:1fr}}
+
+/* SW4G Anime Arena arcade entry */
+.game-anime .art-anime{display:flex;align-items:center;justify-content:center;gap:12px;background:radial-gradient(circle at 50% 45%,#ff762e35,transparent 58%),linear-gradient(145deg,#292e38,#101319)}
+.game-anime .art-anime span{display:grid;place-items:center;width:58px;height:76px;border:1px solid #ff9b6066;border-radius:12px;background:linear-gradient(145deg,#343944,#11141a);color:#ffad75;font-size:26px;font-weight:900;box-shadow:0 12px 25px #0008;transform:rotate(-8deg)}
+.game-anime .art-anime span:nth-child(2){transform:translateY(-13px) rotate(7deg);color:#f5f5f5}
+.game-anime .art-anime span:nth-child(3){width:34px;height:46px;font-size:20px;transform:rotate(14deg)}
