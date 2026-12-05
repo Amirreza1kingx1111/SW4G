@@ -140,3 +140,12 @@ SELECT telegram_user_id,0 FROM game_profiles;
 INSERT OR IGNORE INTO game_upgrade_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json)
 SELECT 'starter:'||telegram_user_id,telegram_user_id,100,'starter_grant','profile:'||telegram_user_id,'{"source":"migration_backfill"}'
 FROM game_profiles;
+
+CREATE TABLE IF NOT EXISTS game_clan_war_actions (
+  war_id TEXT NOT NULL REFERENCES game_clan_wars(war_id) ON DELETE CASCADE,
+  telegram_user_id TEXT NOT NULL REFERENCES game_profiles(telegram_user_id) ON DELETE RESTRICT,
+  action_date TEXT NOT NULL,
+  clan_id TEXT NOT NULL REFERENCES game_clans(clan_id) ON DELETE RESTRICT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY(war_id,telegram_user_id,action_date)
+);
