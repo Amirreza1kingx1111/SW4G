@@ -386,7 +386,7 @@ async function performAnimeSummon(user, env) {
   await ensureGameProfile(user, env);
   const today = new Date().toISOString().slice(0,10);
   const existing = await first(env.DB.prepare(
-    "SELECT s.summon_ref,s.summon_date,s.rarity,c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.art_status,c.art_asset_url " +
+    "SELECT s.summon_ref,s.summon_date,s.rarity,c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.tier_code,c.art_status,c.art_asset_url " +
     "FROM anime_summons s JOIN anime_character_catalog c ON c.character_id=s.character_id " +
     "WHERE s.telegram_user_id=? AND s.summon_date=? LIMIT 1"
   ).bind(user.id,today));
@@ -451,7 +451,7 @@ async function animeCatalog(body, env) {
     await ensureGameProfile(user,env);
     const [characters, today, count] = await Promise.all([
       rows(env.DB.prepare(
-        "SELECT c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.rarity,c.art_status,c.art_asset_url," +
+        "SELECT c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.rarity,c.tier_code,c.art_status,c.art_asset_url," +
         "CASE WHEN o.character_id IS NULL THEN 0 ELSE 1 END AS owned " +
         "FROM anime_character_catalog c LEFT JOIN anime_character_ownership o " +
         "ON o.character_id=c.character_id AND o.telegram_user_id=? " +
@@ -472,7 +472,7 @@ async function animeCollection(body, env) {
     const user = await gameUser(body,env);
     await ensureGameProfile(user,env);
     const characters = await rows(env.DB.prepare(
-      "SELECT c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.rarity,c.art_status,c.art_asset_url,o.acquired_at " +
+      "SELECT c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.rarity,c.tier_code,c.art_status,c.art_asset_url,o.acquired_at " +
       "FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id " +
       "WHERE o.telegram_user_id=? ORDER BY o.acquired_at DESC,c.character_name_en"
     ).bind(user.id));
