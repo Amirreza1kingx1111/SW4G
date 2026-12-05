@@ -601,7 +601,8 @@ async function groupCommand(msg,command,env){
  }
  return false;
 }
-\nfunction secureRandomInt(max) {
+
+function secureRandomInt(max) {
   if (!Number.isSafeInteger(max) || max < 1 || max > 0x100000000) throw new RangeError("invalid_random_range");
   const range = 0x100000000;
   const limit = Math.floor(range / max) * max;
