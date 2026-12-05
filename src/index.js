@@ -382,6 +382,118 @@ async function gameCatalog(body, env) {
   }
 }
 
+async function performAnimeSummon(user, env) {
+  await ensureGameProfile(user, env);
+  const today = new Date().toISOString().slice(0,10);
+  const existing = await first(env.DB.prepare(
+    "SELECT s.summon_ref,s.summon_date,s.rarity,c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.art_status,c.art_asset_url " +
+    "FROM anime_summons s JOIN anime_character_catalog c ON c.character_id=s.character_id " +
+    "WHERE s.telegram_user_id=? AND s.summon_date=? LIMIT 1"
+  ).bind(user.id,today));
+  if (existing) {
+    const wallet = await first(env.DB.prepare("SELECT balance FROM token_wallets WHERE telegram_user_id=?").bind(user.id));
+    return { already_summoned:true, character:existing, wallet:{balance:Number(wallet?.balance||0)} };
+  }
+
+  const candidates = await rows(env.DB.prepare(
+    "SELECT c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.rarity,c.weight,c.art_status,c.art_asset_url " +
+    "FROM anime_character_catalog c WHERE c.is_active=1 " +
+    "AND NOT EXISTS (SELECT 1 FROM anime_character_ownership o WHERE o.telegram_user_id=? AND o.character_id=c.character_id) " +
+    "ORDER BY c.character_id"
+  ).bind(user.id));
+  if (!candidates.length) return { collection_complete:true, character:null, wallet:{balance:0} };
+  const totalWeight = candidates.reduce((sum,c)=>sum+Number(c.weight),0);
+  if (!Number.isSafeInteger(totalWeight) || totalWeight < 1 || totalWeight > 0x100000000) throw new Error("anime_pool_invalid");
+  let roll = secureRandomInt(totalWeight);
+  let selected = candidates[candidates.length-1];
+  for (const candidate of candidates) {
+    roll -= Number(candidate.weight);
+    if (roll < 0) { selected = candidate; break; }
+  }
+
+  const summonRef = crypto.randomUUID();
+  try {
+    await env.DB.batch([
+      env.DB.prepare(
+        "INSERT INTO anime_summons(summon_ref,telegram_user_id,summon_date,character_id,rarity) VALUES(?,?,?,?,?)"
+      ).bind(summonRef,user.id,today,selected.character_id,selected.rarity),
+      env.DB.prepare(
+        "INSERT INTO anime_character_ownership(telegram_user_id,character_id,first_summon_ref) VALUES(?,?,?)"
+      ).bind(user.id,selected.character_id,summonRef),
+      env.DB.prepare(
+        "UPDATE game_profiles SET xp=xp+10,updated_at=? WHERE telegram_user_id=?"
+      ).bind(dateUtc(),user.id)
+    ]);
+  } catch {
+    const raced = await first(env.DB.prepare(
+      "SELECT s.summon_ref,s.summon_date,s.rarity,c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.art_status,c.art_asset_url " +
+      "FROM anime_summons s JOIN anime_character_catalog c ON c.character_id=s.character_id " +
+      "WHERE s.telegram_user_id=? AND s.summon_date=? LIMIT 1"
+    ).bind(user.id,today));
+    if (raced) return { already_summoned:true, character:raced };
+    throw new Error("anime_summon_conflict");
+  }
+  const [wallet, count] = await Promise.all([
+    first(env.DB.prepare("SELECT balance FROM token_wallets WHERE telegram_user_id=?").bind(user.id)),
+    first(env.DB.prepare("SELECT COUNT(*) AS total FROM anime_character_ownership WHERE telegram_user_id=?").bind(user.id))
+  ]);
+  return {
+    already_summoned:false,
+    character:{...selected,summon_ref:summonRef},
+    wallet:{balance:Number(wallet?.balance||0)},
+    owned_count:Number(count?.total||0)
+  };
+}
+
+async function animeCatalog(body, env) {
+  try {
+    const user = await gameUser(body,env);
+    await ensureGameProfile(user,env);
+    const [characters, today, count] = await Promise.all([
+      rows(env.DB.prepare(
+        "SELECT c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.rarity,c.art_status,c.art_asset_url," +
+        "CASE WHEN o.character_id IS NULL THEN 0 ELSE 1 END AS owned " +
+        "FROM anime_character_catalog c LEFT JOIN anime_character_ownership o " +
+        "ON o.character_id=c.character_id AND o.telegram_user_id=? " +
+        "WHERE c.is_active=1 ORDER BY CASE c.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END,c.character_name_en"
+      ).bind(user.id)),
+      first(env.DB.prepare("SELECT summon_ref FROM anime_summons WHERE telegram_user_id=? AND summon_date=? LIMIT 1").bind(user.id,new Date().toISOString().slice(0,10))),
+      first(env.DB.prepare("SELECT COUNT(*) AS total FROM anime_character_ownership WHERE telegram_user_id=?").bind(user.id))
+    ]);
+    return json({characters,summoned_today:!!today,owned_count:Number(count?.total||0)});
+  } catch (error) {
+    if (error.message==="telegram_init_data_required" || error.message==="telegram_bot_token_missing") return telegramError(error,"anime_catalog_unavailable");
+    return fail("anime_catalog_unavailable",503);
+  }
+}
+
+async function animeCollection(body, env) {
+  try {
+    const user = await gameUser(body,env);
+    await ensureGameProfile(user,env);
+    const characters = await rows(env.DB.prepare(
+      "SELECT c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.rarity,c.art_status,c.art_asset_url,o.acquired_at " +
+      "FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id " +
+      "WHERE o.telegram_user_id=? ORDER BY o.acquired_at DESC,c.character_name_en"
+    ).bind(user.id));
+    return json({characters,total:characters.length});
+  } catch (error) {
+    if (error.message==="telegram_init_data_required" || error.message==="telegram_bot_token_missing") return telegramError(error,"anime_collection_unavailable");
+    return fail("anime_collection_unavailable",503);
+  }
+}
+
+async function animeSummon(body, env) {
+  try {
+    const user = await gameUser(body,env);
+    const result = await performAnimeSummon(user,env);
+    return json(result);
+  } catch (error) {
+    if (error.message==="telegram_init_data_required" || error.message==="telegram_bot_token_missing") return telegramError(error,"anime_summon_unavailable");
+    return fail("anime_summon_unavailable",503);
+  }
+}
+
 function secureRandomInt(max) {
   if (!Number.isSafeInteger(max) || max < 1 || max > 0x100000000) throw new RangeError("invalid_random_range");
   const range = 0x100000000;
@@ -611,7 +723,7 @@ async function adminApi(path, request, env) {
     try {
       const configured = await telegramCall(env.TELEGRAM_BOT_TOKEN,"setWebhook",{url,secret_token:env.TELEGRAM_WEBHOOK_SECRET,allowed_updates:["message","pre_checkout_query"],drop_pending_updates:false});
       await telegramCall(env.TELEGRAM_BOT_TOKEN,"setMyCommands",{commands:[
-        {command:"start",description:"شروع و منوی اصلی"},{command:"games",description:"ورود به بازی‌ها"},{command:"profile",description:"پروفایل و توکن‌ها"},{command:"wheel",description:"گردونه روزانه"},{command:"store",description:"فروشگاه دیجیتال"},{command:"help",description:"راهنمای استفاده"},{command:"support",description:"پشتیبانی"},{command:"terms",description:"شرایط استفاده"},{command:"paysupport",description:"پشتیبانی پرداخت"}
+        {command:"start",description:"شروع و منوی اصلی"},{command:"games",description:"ورود به بازی‌ها"},{command:"profile",description:"پروفایل و توکن‌ها"},{command:"anime",description:"ورود به آرنای انیمه"},{command:"summon",description:"احضار رایگان کاراکتر"},{command:"collection",description:"کلکسیون کاراکترها"},{command:"wheel",description:"گردونه روزانه"},{command:"store",description:"فروشگاه دیجیتال"},{command:"help",description:"راهنمای استفاده"},{command:"support",description:"پشتیبانی"},{command:"terms",description:"شرایط استفاده"},{command:"paysupport",description:"پشتیبانی پرداخت"}
       ]});
       await telegramCall(env.TELEGRAM_BOT_TOKEN,"setChatMenuButton",{menu_button:{type:"web_app",text:"SW4G Games",web_app:{url:appUrl(env)+"/arcade.html"}}});
       return json({configured:configured===true,webhook_url:url});
@@ -642,6 +754,35 @@ async function webhook(request, env) {
         "/support": {text:"برای پشتیبانی، درخواستت را از بخش پشتیبانی SW4G ثبت کن.",markup:{inline_keyboard:[[{text:"باز کردن پشتیبانی",web_app:{url:storeUrl+"/#support"}}]]}}
       };
       if (replies[command]) await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:replies[command].text,reply_markup:replies[command].markup});
+      else if (command === "/anime") {
+        const sender=msg.from||{};
+        if (!Number.isSafeInteger(Number(sender.id))) throw new Error("telegram_sender_invalid");
+        const user={id:String(sender.id),username:typeof sender.username==="string"?sender.username:null,firstName:typeof sender.first_name==="string"?sender.first_name:"",lastName:typeof sender.last_name==="string"?sender.last_name:""};
+        await ensureGameProfile(user,env);
+        const count=await first(env.DB.prepare("SELECT COUNT(*) AS total FROM anime_character_ownership WHERE telegram_user_id=?").bind(user.id));
+        await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"⚔️ SW4G ANIME ARENA\n\nکلکسیون انیمه‌ای تو آماده است.\nکاراکترهای جمع‌آوری‌شده: "+Number(count?.total||0)+" / 16\n\n/summon  احضار رایگان امروز\n/collection  نمایش کلکسیون\n/anime  راهنمای آرنا\n\nاحضار روزانه رایگان است و هر کاراکتر فقط یک‌بار به کلکسیون اضافه می‌شود."});
+      }
+      else if (command === "/summon") {
+        const sender=msg.from||{};
+        if (!Number.isSafeInteger(Number(sender.id))) throw new Error("telegram_sender_invalid");
+        const user={id:String(sender.id),username:typeof sender.username==="string"?sender.username:null,firstName:typeof sender.first_name==="string"?sender.first_name:"",lastName:typeof sender.last_name==="string"?sender.last_name:""};
+        const result=await performAnimeSummon(user,env);
+        const text=result.collection_complete
+          ? "🏆 کلکسیون کامل شد! تمام کاراکترهای فعال را جمع‌آوری کرده‌ای."
+          : result.already_summoned
+            ? "⏳ احضار رایگان امروزت قبلاً استفاده شده است. فردا دوباره امتحان کن."
+            : "✨ کاراکتر جدید به دست آمد!\n\n"+result.character.character_name_fa+" / "+result.character.character_name_en+"\nانیمه: "+result.character.anime_title_fa+"\nرتبه: "+result.character.rarity.toUpperCase()+"\n\nاین کاراکتر به‌صورت یکتا در کلکسیونت ثبت شد.";
+        await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text});
+      }
+      else if (command === "/collection") {
+        const sender=msg.from||{};
+        if (!Number.isSafeInteger(Number(sender.id))) throw new Error("telegram_sender_invalid");
+        const user={id:String(sender.id),username:typeof sender.username==="string"?sender.username:null,firstName:typeof sender.first_name==="string"?sender.first_name:"",lastName:typeof sender.last_name==="string"?sender.last_name:""};
+        await ensureGameProfile(user,env);
+        const owned=await rows(env.DB.prepare("SELECT c.character_name_fa,c.anime_title_fa,c.rarity FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id WHERE o.telegram_user_id=? ORDER BY o.acquired_at DESC LIMIT 25").bind(user.id));
+        const lines=owned.length?owned.map((c,i)=>(i+1)+". "+c.character_name_fa+" · "+c.anime_title_fa+" ["+c.rarity.toUpperCase()+"]"):["هنوز کاراکتری نداری. با /summon اولین کاراکترت را دریافت کن."];
+        await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"📚 کلکسیون SW4G\n\n"+lines.join("\n")+"\n\nمجموع: "+owned.length+" / 16"});
+      }
       else if (command === "/profile") {
         const sender = msg.from;
         if (!sender || !Number.isSafeInteger(Number(sender.id))) throw new Error("telegram_sender_invalid");
@@ -761,6 +902,9 @@ export default {
       if (path === "/api/catalog" && request.method === "GET") return await catalog(env);
       if (path === "/api/game/profile" && request.method === "POST") return await gameProfile(await readJson(request),env);
       if (path === "/api/game/catalog" && request.method === "POST") return await gameCatalog(await readJson(request),env);
+      if (path === "/api/game/anime/catalog" && request.method === "POST") return await animeCatalog(await readJson(request),env);
+      if (path === "/api/game/anime/collection" && request.method === "POST") return await animeCollection(await readJson(request),env);
+      if (path === "/api/game/anime/summon" && request.method === "POST") return await animeSummon(await readJson(request),env);
       if (path === "/api/game/wheel/status" && request.method === "POST") return await wheelStatus(await readJson(request),env);
       if (path === "/api/game/wheel/spin" && request.method === "POST") return await spinWheel(await readJson(request),env);
       if (path === "/api/telegram/health" && request.method === "GET") return await telegramHealth(env);
