@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS game_upgrade_ledger (
   entry_ref TEXT PRIMARY KEY,
   telegram_user_id TEXT NOT NULL REFERENCES game_upgrade_wallets(telegram_user_id) ON DELETE RESTRICT,
   delta INTEGER NOT NULL CHECK (delta <> 0),
-  reason TEXT NOT NULL CHECK (reason IN ('starter_grant','mission_reward','arena_reward','clan_reward','character_upgrade','technique_upgrade')),
+  reason TEXT NOT NULL CHECK (reason IN ('starter_grant','mission_reward','arena_reward','clan_reward','character_upgrade','technique_upgrade','technique_purchase')),
   source_ref TEXT NOT NULL,
   metadata_json TEXT CHECK (metadata_json IS NULL OR json_valid(metadata_json)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
