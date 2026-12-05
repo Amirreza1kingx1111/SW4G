@@ -5,6 +5,7 @@
 ALTER TABLE anime_character_catalog ADD COLUMN tier_code TEXT NOT NULL DEFAULT 'rare'
   CHECK (tier_code IN ('common','rare','epic','legendary','mythic'));
 UPDATE anime_character_catalog SET tier_code=rarity;
+UPDATE anime_character_catalog SET tier_code='mythic' WHERE character_id IN ('monkey-d-luffy','son-goku','satoru-gojo');
 
 CREATE TABLE IF NOT EXISTS game_upgrade_wallets (
   telegram_user_id TEXT PRIMARY KEY REFERENCES game_profiles(telegram_user_id) ON DELETE RESTRICT,
