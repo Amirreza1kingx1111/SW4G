@@ -537,7 +537,7 @@ async function groupCommand(msg,command,env){
  if(Number(setting.game_enabled)!==1){await groupReply(chatId,en?"SW4G is disabled here. Owner: /sw4g":"بازی در این گروه غیرفعال است. مالک گروه: /sw4g",env);return true;}
  if(command==="/upgrade"){
   await ensure();
-  const ch=await first(env.DB.prepare("SELECT c.character_id,c.character_name_fa,c.character_name_en,COALESCE(p.level,1) level FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id LEFT JOIN anime_character_progression p ON p.telegram_user_id=o.telegram_user_id AND p.character_id=o.character_id WHERE o.telegram_user_id=? ORDER BY o.acquired_at DESC LIMIT 1").bind(userId));
+  const ch=await first(env.DB.prepare("SELECT c.character_id,c.character_name_fa,c.character_name_en,COALESCE(p.level,1) level FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id LEFT JOIN anime_character_progression p ON p.telegram_user_id=o.telegram_user_id AND p.character_id=o.character_id WHERE o.telegram_user_id=? AND (?=\'\' OR c.character_id=?) ORDER BY o.acquired_at DESC LIMIT 1").bind(userId,String(args[0]||""),String(args[0]||"")));
   if(!ch){await groupReply(chatId,en?"Get a character first: /summon":"اول با /summon یک کاراکتر بگیر.",env);return true;}
   const level=Number(ch.level),cost=15+level*5,w=await first(env.DB.prepare("SELECT crystals FROM game_upgrade_wallets WHERE telegram_user_id=?").bind(userId));
   if(level>=100||Number(w?.crystals||0)<cost){await groupReply(chatId,en?(level>=100?"Maximum character level.":"Need "+cost+" crystals."):(level>=100?"سطح کاراکتر حداکثر است.":"کریستال لازم: "+cost),env);return true;}
@@ -551,7 +551,7 @@ async function groupCommand(msg,command,env){
  }
  if(command==="/techniques"){
   await ensure();const ts=await rows(env.DB.prepare("SELECT c.technique_code,c.name_fa,c.name_en,c.tier_code,c.crystal_cost,p.level FROM anime_technique_catalog c LEFT JOIN anime_player_techniques p ON p.technique_code=c.technique_code AND p.telegram_user_id=? WHERE c.is_active=1 ORDER BY CASE c.tier_code WHEN 'mythic' THEN 1 WHEN 'legendary' THEN 2 WHEN 'epic' THEN 3 ELSE 4 END").bind(userId));
-  await groupReply(chatId,(en?"⚡ TECHNIQUES":"⚡ تکنیک‌ها")+"\n"+ts.map(t=>(t.level?"✓ ":"◇ ")+(en?t.name_en:t.name_fa)+" · "+t.tier_code.toUpperCase()+" · "+(t.level?"Lv."+t.level:"Cost "+t.crystal_cost)).join("\n")+"\n"+(en?"/learn <code> · /techup <code>":"/learn کد · /techup کد"),env);return true;
+  await groupReply(chatId,(en?"⚡ TECHNIQUES":"⚡ تکنیک‌ها")+"\n"+ts.map(t=>(t.level?"✓ ":"◇ ")+(en?t.name_en:t.name_fa)+" ["+t.technique_code+"] · "+t.tier_code.toUpperCase()+" · "+(t.level?"Lv."+t.level:"Cost "+t.crystal_cost)).join("\n")+"\n"+(en?"/learn <code> · /techup <code>":"/learn کد · /techup کد"),env);return true;
  }
  if(command==="/learn"||command==="/techup"){
   await ensure();const code=String(args[0]||"").toLowerCase(),buy=command==="/learn";
@@ -890,7 +890,7 @@ async function webhook(request, env) {
         const user={id:String(sender.id),username:typeof sender.username==="string"?sender.username:null,firstName:typeof sender.first_name==="string"?sender.first_name:"",lastName:typeof sender.last_name==="string"?sender.last_name:""};
         await ensureGameProfile(user,env);
         const owned=await rows(env.DB.prepare("SELECT c.character_name_fa,c.anime_title_fa,c.rarity FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id WHERE o.telegram_user_id=? ORDER BY o.acquired_at DESC LIMIT 25").bind(user.id));
-        const lines=owned.length?owned.map((c,i)=>(i+1)+". "+c.character_name_fa+" · "+c.anime_title_fa+" ["+c.rarity.toUpperCase()+"]"):["هنوز کاراکتری نداری. با /summon اولین کاراکترت را دریافت کن."];
+        const lines=owned.length?owned.map((c,i)=>(i+1)+". "+c.character_name_fa+" ["+c.rarity.toUpperCase()+"] · "+c.character_id):["هنوز کاراکتری نداری. با /summon اولین کاراکترت را دریافت کن."];
         await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"📚 کلکسیون SW4G\n\n"+lines.join("\n")+"\n\nمجموع: "+owned.length+" / 16"});
       }
       else if (command === "/profile") {
