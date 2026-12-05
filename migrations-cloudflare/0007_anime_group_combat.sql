@@ -98,3 +98,53 @@ BEGIN
   WHERE war_id=NEW.war_id
     AND (clan_a_id=NEW.clan_id OR clan_b_id=NEW.clan_id);
 END;
+
+-- Serialize membership in an open duel even when two challenges race.
+CREATE TRIGGER IF NOT EXISTS trg_anime_one_open_battle_per_player
+BEFORE INSERT ON anime_group_battles
+WHEN EXISTS (
+  SELECT 1 FROM anime_group_battles active
+  WHERE active.chat_id=NEW.chat_id
+    AND active.status IN ('waiting','active')
+    AND (
+      active.challenger_user_id IN (NEW.challenger_user_id,NEW.opponent_user_id)
+      OR active.opponent_user_id IN (NEW.challenger_user_id,NEW.opponent_user_id)
+    )
+)
+BEGIN
+  SELECT RAISE(ABORT,'anime_player_already_in_open_battle');
+END;
+
+-- Enforce one active clan war per group at the database boundary.
+CREATE TRIGGER IF NOT EXISTS trg_clan_one_active_war_per_group
+BEFORE INSERT ON game_clan_wars
+WHEN NEW.status='active'
+ AND NEW.ends_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ AND EXISTS (
+   SELECT 1 FROM game_clan_wars active
+   WHERE active.chat_id=NEW.chat_id AND active.status='active'
+     AND active.ends_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')
+ )
+BEGIN
+  SELECT RAISE(ABORT,'clan_war_already_active');
+END;
+
+-- Keep combat history and rewards append-only.
+CREATE TRIGGER IF NOT EXISTS trg_anime_battle_events_no_update
+BEFORE UPDATE ON anime_group_battle_events
+BEGIN SELECT RAISE(ABORT,'anime_battle_events_immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_anime_battle_events_no_delete
+BEFORE DELETE ON anime_group_battle_events
+BEGIN SELECT RAISE(ABORT,'anime_battle_events_immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_anime_battle_rewards_no_update
+BEFORE UPDATE ON anime_group_battle_rewards
+BEGIN SELECT RAISE(ABORT,'anime_battle_rewards_immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_anime_battle_rewards_no_delete
+BEFORE DELETE ON anime_group_battle_rewards
+BEGIN SELECT RAISE(ABORT,'anime_battle_rewards_immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_clan_war_actions_no_update
+BEFORE UPDATE ON game_clan_war_actions
+BEGIN SELECT RAISE(ABORT,'clan_war_actions_immutable'); END;
+CREATE TRIGGER IF NOT EXISTS trg_clan_war_actions_no_delete
+BEFORE DELETE ON game_clan_war_actions
+BEGIN SELECT RAISE(ABORT,'clan_war_actions_immutable'); END;
