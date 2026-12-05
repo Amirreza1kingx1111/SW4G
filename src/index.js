@@ -521,6 +521,7 @@ async function strongestAnimeCombatant(userId,env){
  return {character:c,progress,stats};
 }
 async function createAnimeGroupDuel(msg,chatId,userId,env,en){
+ await run(env.DB.prepare("UPDATE anime_group_battles SET status='expired',updated_at=? WHERE chat_id=? AND status IN ('waiting','active') AND expires_at<=?").bind(dateUtc(),chatId,dateUtc()));
  const target=msg.reply_to_message?.from;
  if(!target||!Number.isSafeInteger(Number(target.id))||target.is_bot||String(target.id)===userId){await groupReply(chatId,en?"Reply to a real player's message with /duel.":"روی پیام بازیکن موردنظر ریپلای کن و /duel بفرست.",env);return true;}
  const opponentId=String(target.id),makeProfile=u=>({id:String(u.id),username:u.username||null,firstName:u.first_name||"",lastName:u.last_name||""});
@@ -646,7 +647,7 @@ async function groupCommand(msg,command,env){
   await groupReply(chatId,en?"Technique equipped in slot "+slot+".":"تکنیک در خانهٔ "+slot+" مجهز شد.",env);return true;
  }
  if(command==="/techniques"){
-  await ensure();const ts=await rows(env.DB.prepare("SELECT c.technique_code,c.name_fa,c.name_en,c.tier_code,c.crystal_cost,p.level FROM anime_technique_catalog c LEFT JOIN anime_player_techniques p ON p.technique_code=c.technique_code AND p.telegram_user_id=? WHERE c.is_active=1 ORDER BY CASE c.tier_code WHEN 'mythic' THEN 1 WHEN 'legendary' THEN 2 WHEN 'epic' THEN 3 ELSE 4 END").bind(userId));
+  await ensure();const ts=await rows(env.DB.prepare("SELECT c.technique_code,c.name_fa,c.name_en,c.tier_code,c.crystal_cost,p.level,p.equipped_slot FROM anime_technique_catalog c LEFT JOIN anime_player_techniques p ON p.technique_code=c.technique_code AND p.telegram_user_id=? WHERE c.is_active=1 ORDER BY CASE c.tier_code WHEN 'mythic' THEN 1 WHEN 'legendary' THEN 2 WHEN 'epic' THEN 3 ELSE 4 END").bind(userId));
   await groupReply(chatId,(en?"⚡ TECHNIQUES":"⚡ تکنیک‌ها")+"\n"+ts.map(t=>(t.level?"✓ ":"◇ ")+(en?t.name_en:t.name_fa)+" ["+t.technique_code+"] · "+t.tier_code.toUpperCase()+" · "+(t.level?"Lv."+t.level:"Cost "+t.crystal_cost)).join("\n")+"\n"+(en?"/learn <code> · /techup <code>":"/learn کد · /techup کد"),env);return true;
  }
  if(command==="/learn"||command==="/techup"){
