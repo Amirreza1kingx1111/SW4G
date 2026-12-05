@@ -396,7 +396,7 @@ async function performAnimeSummon(user, env) {
   }
 
   const candidates = await rows(env.DB.prepare(
-    "SELECT c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.rarity,c.weight,c.art_status,c.art_asset_url " +
+    "SELECT c.character_id,c.character_name_fa,c.character_name_en,c.anime_title_fa,c.anime_title_en,c.rarity,c.tier_code,c.weight,c.art_status,c.art_asset_url " +
     "FROM anime_character_catalog c WHERE c.is_active=1 " +
     "AND NOT EXISTS (SELECT 1 FROM anime_character_ownership o WHERE o.telegram_user_id=? AND o.character_id=c.character_id) " +
     "ORDER BY c.character_id"
@@ -455,7 +455,7 @@ async function animeCatalog(body, env) {
         "CASE WHEN o.character_id IS NULL THEN 0 ELSE 1 END AS owned " +
         "FROM anime_character_catalog c LEFT JOIN anime_character_ownership o " +
         "ON o.character_id=c.character_id AND o.telegram_user_id=? " +
-        "WHERE c.is_active=1 ORDER BY CASE c.rarity WHEN 'legendary' THEN 1 WHEN 'epic' THEN 2 WHEN 'rare' THEN 3 ELSE 4 END,c.character_name_en"
+        "WHERE c.is_active=1 ORDER BY CASE c.tier_code WHEN 'mythic' THEN 1 WHEN 'legendary' THEN 2 WHEN 'epic' THEN 3 WHEN 'rare' THEN 4 ELSE 5 END,c.character_name_en"
       ).bind(user.id)),
       first(env.DB.prepare("SELECT summon_ref FROM anime_summons WHERE telegram_user_id=? AND summon_date=? LIMIT 1").bind(user.id,new Date().toISOString().slice(0,10))),
       first(env.DB.prepare("SELECT COUNT(*) AS total FROM anime_character_ownership WHERE telegram_user_id=?").bind(user.id))
