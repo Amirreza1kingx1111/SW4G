@@ -535,6 +535,23 @@ async function groupCommand(msg,command,env){
   await groupReply(chatId,en?"⚔️ SW4G group arena activated! /upgrade /techniques /clan":"⚔️ آرنای گروهی SW4G فعال شد! /upgrade /techniques /clan",env);return true;
  }
  if(Number(setting.game_enabled)!==1){await groupReply(chatId,en?"SW4G is disabled here. Owner: /sw4g":"بازی در این گروه غیرفعال است. مالک گروه: /sw4g",env);return true;}
+ if(command==="/daily"){
+  await ensure();
+  const day=new Date().toISOString().slice(0,10),ref="daily:"+userId+":"+day;
+  const grant=await run(env.DB.prepare("INSERT OR IGNORE INTO game_upgrade_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json) VALUES(?,?,20,'mission_reward',?,?)").bind(ref,userId,ref,JSON.stringify({mission:"daily_group_checkin"})));
+  if(grant.meta.changes) await run(env.DB.prepare("UPDATE game_profiles SET xp=xp+25,updated_at=? WHERE telegram_user_id=?").bind(dateUtc(),userId));
+  const wallet=await first(env.DB.prepare("SELECT crystals FROM game_upgrade_wallets WHERE telegram_user_id=?").bind(userId));
+  await groupReply(chatId,grant.meta.changes?(en?"🎁 Daily mission complete: +20 crystals, +25 XP. Balance: ":"🎁 مأموریت روزانه انجام شد: ۲۰ کریستال و ۲۵ تجربه گرفتی. موجودی: ")+Number(wallet?.crystals||0):(en?"Daily reward already claimed. Crystals: ":"پاداش امروز قبلاً دریافت شده. کریستال: ")+Number(wallet?.crystals||0),env);return true;
+ }
+ if(command==="/profile"){
+  await ensure();
+  const [p,w,c]=await Promise.all([
+   first(env.DB.prepare("SELECT xp,elo,rank_code FROM game_profiles WHERE telegram_user_id=?").bind(userId)),
+   first(env.DB.prepare("SELECT crystals FROM game_upgrade_wallets WHERE telegram_user_id=?").bind(userId)),
+   first(env.DB.prepare("SELECT COUNT(*) total FROM anime_character_ownership WHERE telegram_user_id=?").bind(userId))
+  ]);
+  await groupReply(chatId,en?"🏆 SW4G PROFILE\nXP: "+Number(p?.xp||0)+" · ELO: "+Number(p?.elo||1000)+"\nRank: "+(p?.rank_code||"rookie")+"\nCrystals: "+Number(w?.crystals||0)+"\nCharacters: "+Number(c?.total||0):"🏆 پروفایل SW4G\nتجربه: "+Number(p?.xp||0)+" · امتیاز: "+Number(p?.elo||1000)+"\nرتبه: "+(p?.rank_code||"rookie")+"\nکریستال: "+Number(w?.crystals||0)+"\nکاراکترها: "+Number(c?.total||0),env);return true;
+ }
  if(command==="/upgrade"){
   await ensure();
   const ch=await first(env.DB.prepare("SELECT c.character_id,c.character_name_fa,c.character_name_en,COALESCE(p.level,1) level FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id LEFT JOIN anime_character_progression p ON p.telegram_user_id=o.telegram_user_id AND p.character_id=o.character_id WHERE o.telegram_user_id=? AND (?=\'\' OR c.character_id=?) ORDER BY o.acquired_at DESC LIMIT 1").bind(userId,String(args[0]||""),String(args[0]||"")));
@@ -831,7 +848,7 @@ async function adminApi(path, request, env) {
     try {
       const configured = await telegramCall(env.TELEGRAM_BOT_TOKEN,"setWebhook",{url,secret_token:env.TELEGRAM_WEBHOOK_SECRET,allowed_updates:["message","callback_query","pre_checkout_query"],drop_pending_updates:false});
       await telegramCall(env.TELEGRAM_BOT_TOKEN,"setMyCommands",{commands:[
-        {command:"start",description:"شروع و منوی اصلی"},{command:"sw4g",description:"فعال‌سازی آرنای گروه"},{command:"language",description:"تنظیم زبان گروه"},{command:"upgrade",description:"ارتقای کاراکتر"},{command:"techniques",description:"آرشیو تکنیک‌ها"},{command:"learn",description:"خرید تکنیک"},{command:"techup",description:"ارتقای تکنیک"},{command:"clan",description:"مدیریت کلن"},{command:"clanwar",description:"جنگ کلن"},{command:"clanattack",description:"امتیاز جنگ کلن"},{command:"games",description:"ورود به بازی‌ها"},{command:"profile",description:"پروفایل و توکن‌ها"},{command:"anime",description:"ورود به آرنای انیمه"},{command:"summon",description:"احضار رایگان کاراکتر"},{command:"collection",description:"کلکسیون کاراکترها"},{command:"wheel",description:"گردونه روزانه"},{command:"store",description:"فروشگاه دیجیتال"},{command:"help",description:"راهنمای استفاده"},{command:"support",description:"پشتیبانی"},{command:"terms",description:"شرایط استفاده"},{command:"paysupport",description:"پشتیبانی پرداخت"}
+        {command:"start",description:"شروع و منوی اصلی"},{command:"sw4g",description:"فعال‌سازی آرنای گروه"},{command:"language",description:"تنظیم زبان گروه"},{command:"daily",description:"پاداش روزانه گروه"},{command:"upgrade",description:"ارتقای کاراکتر"},{command:"techniques",description:"آرشیو تکنیک‌ها"},{command:"learn",description:"خرید تکنیک"},{command:"techup",description:"ارتقای تکنیک"},{command:"clan",description:"مدیریت کلن"},{command:"clanwar",description:"جنگ کلن"},{command:"clanattack",description:"امتیاز جنگ کلن"},{command:"games",description:"ورود به بازی‌ها"},{command:"profile",description:"پروفایل و توکن‌ها"},{command:"anime",description:"ورود به آرنای انیمه"},{command:"summon",description:"احضار رایگان کاراکتر"},{command:"collection",description:"کلکسیون کاراکترها"},{command:"wheel",description:"گردونه روزانه"},{command:"store",description:"فروشگاه دیجیتال"},{command:"help",description:"راهنمای استفاده"},{command:"support",description:"پشتیبانی"},{command:"terms",description:"شرایط استفاده"},{command:"paysupport",description:"پشتیبانی پرداخت"}
       ]});
       await telegramCall(env.TELEGRAM_BOT_TOKEN,"setChatMenuButton",{menu_button:{type:"web_app",text:"SW4G Games",web_app:{url:appUrl(env)+"/arcade.html"}}});
       return json({configured:configured===true,webhook_url:url});
