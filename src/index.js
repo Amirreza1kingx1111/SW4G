@@ -849,10 +849,12 @@ async function webhook(request, env) {
   const inserted = await run(env.DB.prepare("INSERT INTO telegram_updates(update_id,update_type) VALUES(?,?) ON CONFLICT(update_id) DO NOTHING").bind(id,type));
   if (!inserted.meta.changes) return json({ok:true,duplicate:true});
   try {
+    if(update.callback_query && await groupCallback(update.callback_query,env)) return json({ok:true});
     const msg = update.message;
     if (msg && typeof msg.text === "string" && msg.chat && msg.chat.id) {
       const command = msg.text.trim().split(/\\s+/)[0].split("@")[0];
-      if(isGroupChat(msg.chat) && await groupCommand(msg,command,env)) return json({ok:true});\n      const storeUrl = appUrl(env);
+      if(isGroupChat(msg.chat) && await groupCommand(msg,command,env)) return json({ok:true});
+      const storeUrl = appUrl(env);
       const gameUrl = storeUrl + "/arcade.html";
       const replies = {
         "/start": {text:"🎮 به دنیای بازی‌های SW4G خوش آمدی!\\n\\nبازی‌های کارتی، آرکید و آرنای انیمه‌ای در دسترس‌اند.\\n\\nبرای احضار کاراکتر رایگان از /summon و برای کلکسیون از /collection استفاده کن.",markup:{inline_keyboard:[[{text:"⚔️ ورود به Anime Arena",web_app:{url:storeUrl+"/anime-arena.html"}}],[{text:"🎴 ورود به SW4G Games",web_app:{url:gameUrl}}],[{text:"🎁 گردونه روزانه",web_app:{url:gameUrl+"?open=wheel"}},{text:"🏆 پروفایل",web_app:{url:gameUrl+"?open=profile"}}],[{text:"🛍 فروشگاه",web_app:{url:storeUrl}}],[{text:"📡 کانال رسمی",url:"https://t.me/Lil_SW4G"}]]}},
