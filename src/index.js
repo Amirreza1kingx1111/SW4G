@@ -1,3 +1,5 @@
+import { calculateCombatStats, getPlayerProgress, resolveCombatTurn } from "./anime-combat.js";
+
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const encoder = new TextEncoder();
 let accessJwksCache = null;
@@ -315,7 +317,8 @@ async function gameProfile(body, env) {
         "SELECT balance,updated_at FROM token_wallets WHERE telegram_user_id=?"
       ).bind(user.id))
     ]);
-    return json({ profile, wallet:{ balance:Number(wallet?.balance || 0), updated_at:wallet?.updated_at || null } });
+    const progress=getPlayerProgress(Number(profile?.xp||0));
+    return json({ profile:{...profile,level:progress.level,level_progress:progress.progress_percent,xp_to_next_level:Math.max(0,progress.total_xp_for_next_level-progress.xp)}, wallet:{ balance:Number(wallet?.balance || 0), updated_at:wallet?.updated_at || null } });
   } catch (error) {
     if (error.message === "telegram_init_data_required" || error.message === "telegram_bot_token_missing") return telegramError(error,"game_profile_unavailable");
     return fail("game_profile_unavailable",503);
@@ -507,6 +510,76 @@ async function groupOwner(chatId,userId,env){
 async function groupReply(chatId,text,env,markup){
  return telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:chatId,text,...(markup?{reply_markup:markup}:{})});
 }
+
+async function strongestAnimeCombatant(userId,env){
+ const [p,c]=await Promise.all([
+  first(env.DB.prepare("SELECT xp FROM game_profiles WHERE telegram_user_id=?").bind(userId)),
+  first(env.DB.prepare("SELECT c.character_id,c.character_name_fa,c.character_name_en,c.tier_code,COALESCE(cp.level,1) character_level,COALESCE(cp.power_bonus,0) power_bonus,COALESCE(t.base_power,0) technique_power,COALESCE(pt.level,0) technique_level FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id LEFT JOIN anime_character_progression cp ON cp.telegram_user_id=o.telegram_user_id AND cp.character_id=o.character_id LEFT JOIN anime_player_techniques pt ON pt.telegram_user_id=o.telegram_user_id AND pt.technique_code=(SELECT p2.technique_code FROM anime_player_techniques p2 JOIN anime_technique_catalog t2 ON t2.technique_code=p2.technique_code WHERE p2.telegram_user_id=o.telegram_user_id AND p2.equipped_slot IS NOT NULL ORDER BY t2.base_power*p2.level DESC LIMIT 1) LEFT JOIN anime_technique_catalog t ON t.technique_code=pt.technique_code WHERE o.telegram_user_id=? ORDER BY CASE c.tier_code WHEN 'mythic' THEN 5 WHEN 'legendary' THEN 4 WHEN 'epic' THEN 3 WHEN 'rare' THEN 2 ELSE 1 END DESC,COALESCE(cp.level,1) DESC,COALESCE(cp.power_bonus,0) DESC LIMIT 1").bind(userId))
+ ]);
+ if(!p||!c)return null;
+ const progress=getPlayerProgress(Number(p.xp||0));
+ const stats=calculateCombatStats({tierCode:c.tier_code,characterLevel:Number(c.character_level),powerBonus:Number(c.power_bonus),playerLevel:progress.level,techniquePower:Number(c.technique_power),techniqueLevel:Number(c.technique_level)});
+ return {character:c,progress,stats};
+}
+async function createAnimeGroupDuel(msg,chatId,userId,env,en){
+ await run(env.DB.prepare("UPDATE anime_group_battles SET status='expired',updated_at=? WHERE chat_id=? AND status IN ('waiting','active') AND expires_at<=?").bind(dateUtc(),chatId,dateUtc()));
+ const target=msg.reply_to_message?.from;
+ if(!target||!Number.isSafeInteger(Number(target.id))||target.is_bot||String(target.id)===userId){await groupReply(chatId,en?"Reply to a real player's message with /duel.":"روی پیام بازیکن موردنظر ریپلای کن و /duel بفرست.",env);return true;}
+ const opponentId=String(target.id),makeProfile=u=>({id:String(u.id),username:u.username||null,firstName:u.first_name||"",lastName:u.last_name||""});
+ await Promise.all([ensureGameProfile(makeProfile(msg.from),env),ensureGameProfile(makeProfile(target),env)]);
+ const existing=await first(env.DB.prepare("SELECT battle_code FROM anime_group_battles WHERE chat_id=? AND status IN ('waiting','active') AND (challenger_user_id IN (?,?) OR opponent_user_id IN (?,?)) LIMIT 1").bind(chatId,userId,opponentId,userId,opponentId));
+ if(existing){await groupReply(chatId,en?"An unfinished duel already exists: "+existing.battle_code:"یکی از بازیکنان نبرد ناتمام دارد: "+existing.battle_code,env);return true;}
+ const [a,b]=await Promise.all([strongestAnimeCombatant(userId,env),strongestAnimeCombatant(opponentId,env)]);
+ if(!a||!b){await groupReply(chatId,en?"Both players need a character first. Use /summon.":"هر دو بازیکن باید اول با /summon کاراکتر بگیرند.",env);return true;}
+ const [ca,cb]=await Promise.all([
+  first(env.DB.prepare("SELECT clan_id FROM game_clans c JOIN game_clan_members m ON m.clan_id=c.clan_id WHERE c.chat_id=? AND m.telegram_user_id=?").bind(chatId,userId)),
+  first(env.DB.prepare("SELECT clan_id FROM game_clans c JOIN game_clan_members m ON m.clan_id=c.clan_id WHERE c.chat_id=? AND m.telegram_user_id=?").bind(chatId,opponentId))
+ ]);
+ let war=null;
+ if(ca&&cb&&ca.clan_id!==cb.clan_id)war=await first(env.DB.prepare("SELECT war_id FROM game_clan_wars WHERE chat_id=? AND status='active' AND starts_at<=? AND ends_at>? AND ((clan_a_id=? AND clan_b_id=?) OR (clan_a_id=? AND clan_b_id=?)) LIMIT 1").bind(chatId,dateUtc(),dateUtc(),ca.clan_id,cb.clan_id,cb.clan_id,ca.clan_id));
+ const id=crypto.randomUUID(),code=crypto.randomUUID().replace(/-/g,"").slice(0,8).toUpperCase(),expiry=new Date(Date.now()+600000).toISOString();
+ await run(env.DB.prepare("INSERT INTO anime_group_battles(battle_id,battle_code,chat_id,challenger_user_id,opponent_user_id,challenger_character_id,opponent_character_id,challenger_hp,opponent_hp,challenger_max_hp,opponent_max_hp,challenger_power,opponent_power,battle_mode,war_id,status,expires_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'waiting',?)").bind(id,code,chatId,userId,opponentId,a.character.character_id,b.character.character_id,a.stats.max_hp,b.stats.max_hp,a.stats.max_hp,b.stats.max_hp,a.stats.power,b.stats.power,war?"clan_war":"friendly",war?.war_id||null,expiry));
+ await groupReply(chatId,"⚔️ "+(war?(en?"CLAN WAR":"جنگ کلن‌ها"):(en?"ANIME DUEL":"نبرد انیمه‌ای"))+"\n"+(en?"Challenger: ":"چالش‌دهنده: ")+(msg.from.first_name||userId)+"\n"+(en?"Opponent: ":"حریف: ")+(target.first_name||opponentId)+"\n"+(en?"Fighter: ":"مبارز: ")+a.character.character_name_en+" · "+a.character.tier_code.toUpperCase()+" · "+a.stats.power+" POW\n"+(en?"Code: ":"کد: ")+code+"\n"+(en?"Opponent accepts: /accept ":"حریف برای پذیرش: /accept ")+code,env);return true;
+}
+async function acceptAnimeGroupDuel(msg,chatId,userId,args,env,en){
+ const code=String(args[0]||"").toUpperCase();
+ const b=code?await first(env.DB.prepare("SELECT * FROM anime_group_battles WHERE battle_code=? AND chat_id=? AND opponent_user_id=? AND status='waiting'").bind(code,chatId,userId)):await first(env.DB.prepare("SELECT * FROM anime_group_battles WHERE chat_id=? AND opponent_user_id=? AND status='waiting' ORDER BY created_at DESC LIMIT 1").bind(chatId,userId));
+ if(!b){await groupReply(chatId,en?"No pending duel found.":"نبرد درانتظاری برای تو پیدا نشد.",env);return true;}
+ if(b.expires_at<=dateUtc()){await run(env.DB.prepare("UPDATE anime_group_battles SET status='expired',updated_at=? WHERE battle_id=? AND status='waiting'").bind(dateUtc(),b.battle_id));await groupReply(chatId,en?"Challenge expired.":"مهلت چالش تمام شده است.",env);return true;}
+ const r=await run(env.DB.prepare("UPDATE anime_group_battles SET status='active',turn_user_id=challenger_user_id,revision=revision+1,expires_at=?,updated_at=? WHERE battle_id=? AND status='waiting' AND opponent_user_id=? AND expires_at>?").bind(new Date(Date.now()+1800000).toISOString(),dateUtc(),b.battle_id,userId,dateUtc()));
+ await groupReply(chatId,r.meta.changes?(en?"Accepted! Challenger starts.":"چالش پذیرفته شد! چالش‌دهنده شروع می‌کند.")+" /strike "+b.battle_code:(en?"Already accepted or expired.":"این نبرد قبلاً پذیرفته شده یا منقضی شده است."),env);return true;
+}
+async function strikeAnimeGroupDuel(msg,chatId,userId,args,env,en){
+ const code=String(args[0]||"").toUpperCase();
+ const b=await first(env.DB.prepare("SELECT b.*,ca.character_name_fa ca_fa,ca.character_name_en ca_en,cb.character_name_fa cb_fa,cb.character_name_en cb_en FROM anime_group_battles b JOIN anime_character_catalog ca ON ca.character_id=b.challenger_character_id JOIN anime_character_catalog cb ON cb.character_id=b.opponent_character_id WHERE b.battle_code=? AND b.chat_id=?").bind(code,chatId));
+ if(!b){await groupReply(chatId,en?"Duel not found.":"نبرد پیدا نشد.",env);return true;}
+ if(b.status!=="active"){await groupReply(chatId,en?"Duel is not active.":"نبرد فعال نیست.",env);return true;}
+ if(b.expires_at<=dateUtc()){await run(env.DB.prepare("UPDATE anime_group_battles SET status='expired',updated_at=? WHERE battle_id=? AND status='active'").bind(dateUtc(),b.battle_id));await groupReply(chatId,en?"Duel expired.":"زمان نبرد تمام شده است.",env);return true;}
+ if(String(b.turn_user_id)!==userId){await groupReply(chatId,en?"Not your turn.":"الان نوبت تو نیست.",env);return true;}
+ const a=userId===b.challenger_user_id,defenderHp=Number(a?b.opponent_hp:b.challenger_hp);
+ const hit=resolveCombatTurn({attackerHp:Number(a?b.challenger_hp:b.opponent_hp),defenderHp,attackerPower:Number(a?b.challenger_power:b.opponent_power),defenderPower:Number(a?b.opponent_power:b.challenger_power),randomInt:secureRandomInt});
+ const rev=Number(b.revision)+1,winner=hit.defeated?userId:null,status=hit.defeated?"completed":"active";
+ const hpA=a?Number(b.challenger_hp):hit.defender_hp,hpB=a?hit.defender_hp:Number(b.opponent_hp),nextTurn=hit.defeated?null:(a?b.opponent_user_id:b.challenger_user_id);
+ const requestId=String(chatId)+":"+String(msg.message_id);
+ const results=await env.DB.batch([
+  env.DB.prepare("UPDATE anime_group_battles SET challenger_hp=?,opponent_hp=?,turn_user_id=?,status=?,winner_user_id=?,revision=revision+1,updated_at=? WHERE battle_id=? AND status='active' AND turn_user_id=? AND revision=?").bind(hpA,hpB,nextTurn,status,winner,dateUtc(),b.battle_id,userId,Number(b.revision)),
+  env.DB.prepare("INSERT OR IGNORE INTO anime_group_battle_events(event_id,battle_id,request_id,revision,actor_user_id,action_code,damage,defender_hp_after) SELECT ?,battle_id,?,?,?,'strike',?,? FROM anime_group_battles WHERE battle_id=? AND revision=?").bind(crypto.randomUUID(),b.battle_id,requestId,rev,userId,hit.damage,hit.defender_hp,b.battle_id,rev),
+  env.DB.prepare("INSERT OR IGNORE INTO anime_group_battle_rewards(battle_id,telegram_user_id,xp_delta) SELECT battle_id,challenger_user_id,CASE WHEN winner_user_id=challenger_user_id THEN 35 ELSE 20 END FROM anime_group_battles WHERE battle_id=? AND status='completed' UNION ALL SELECT battle_id,opponent_user_id,CASE WHEN winner_user_id=opponent_user_id THEN 35 ELSE 20 END FROM anime_group_battles WHERE battle_id=? AND status='completed'").bind(b.battle_id,b.battle_id),
+  env.DB.prepare("INSERT OR IGNORE INTO game_clan_war_actions(war_id,telegram_user_id,action_date,clan_id) SELECT b.war_id,b.winner_user_id,date('now'),m.clan_id FROM anime_group_battles b JOIN game_clan_wars w ON w.war_id=b.war_id AND w.status='active' AND w.ends_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') JOIN game_clan_members m ON m.telegram_user_id=b.winner_user_id AND m.clan_id IN (w.clan_a_id,w.clan_b_id) WHERE b.battle_id=? AND b.status='completed' AND b.battle_mode='clan_war' AND b.winner_user_id IS NOT NULL").bind(b.battle_id)
+ ]);
+ if(!results[0]?.meta?.changes){await groupReply(chatId,en?"Turn already processed. Use /battle "+code+".":"این نوبت قبلاً ثبت شده؛ وضعیت را با /battle "+code+" ببین.",env);return true;}
+ const attacker=a?b.ca_fa:b.cb_fa,defender=a?b.cb_fa:b.ca_fa;
+ if(hit.defeated)await groupReply(chatId,"🏆 "+(en?"Winner: ":"برنده: ")+attacker+" · "+hit.damage+" "+(en?"damage":"آسیب")+"\n"+(en?"Rewards: winner +35 XP, opponent +20 XP.":"پاداش: برنده ۳۵ تجربه و حریف ۲۰ تجربه."),env);
+ else await groupReply(chatId,"⚔️ "+attacker+" → "+defender+" · "+hit.damage+" "+(en?"damage":"آسیب")+(hit.critical?(en?" · CRITICAL":" · ضربه بحرانی"):"")+"\n"+(en?"Defender HP: ":"جان حریف: ")+hit.defender_hp+"\n"+(en?"Next turn: ":"نوبت بعد: ")+(a?b.cb_en:b.ca_en)+"\n/battle "+code,env);
+ return true;
+}
+async function showAnimeGroupBattle(msg,chatId,userId,args,env,en){
+ const code=String(args[0]||"").toUpperCase();
+ const b=code?await first(env.DB.prepare("SELECT b.*,ca.character_name_fa ca_fa,cb.character_name_fa cb_fa FROM anime_group_battles b JOIN anime_character_catalog ca ON ca.character_id=b.challenger_character_id JOIN anime_character_catalog cb ON cb.character_id=b.opponent_character_id WHERE b.battle_code=? AND b.chat_id=?").bind(code,chatId)):await first(env.DB.prepare("SELECT b.*,ca.character_name_fa ca_fa,cb.character_name_fa cb_fa FROM anime_group_battles b JOIN anime_character_catalog ca ON ca.character_id=b.challenger_character_id JOIN anime_character_catalog cb ON cb.character_id=b.opponent_character_id WHERE b.chat_id=? AND (b.challenger_user_id=? OR b.opponent_user_id=?) ORDER BY b.created_at DESC LIMIT 1").bind(chatId,userId,userId));
+ if(!b){await groupReply(chatId,en?"No duel found.":"نبردی پیدا نشد.",env);return true;}
+ const state={waiting:en?"WAITING":"در انتظار",active:en?"ACTIVE":"در حال نبرد",completed:en?"COMPLETED":"پایان‌یافته",expired:en?"EXPIRED":"منقضی",declined:en?"DECLINED":"ردشده"}[b.status]||b.status;
+ await groupReply(chatId,"⚔️ "+state+" · "+b.battle_code+"\n"+b.ca_fa+" "+b.challenger_hp+"/"+b.challenger_max_hp+"\n"+b.cb_fa+" "+b.opponent_hp+"/"+b.opponent_max_hp+(b.status==="waiting"?"\n/accept "+b.battle_code:"")+(b.status==="active"?"\n/strike "+b.battle_code:"")+(b.winner_user_id?"\n"+(en?"Winner ID: ":"شناسه برنده: ")+b.winner_user_id:""),env);return true;
+}
 async function groupCallback(q,env){
  if(!q?.message||!isGroupChat(q.message.chat)||!String(q.data||"").startsWith("sw4g_lang:"))return false;
  const chatId=String(q.message.chat.id),userId=String(q.from?.id||""),lang=String(q.data).slice(10);
@@ -522,7 +595,7 @@ async function groupCommand(msg,command,env){
  const chatId=String(msg.chat.id),user=msg.from||{},userId=String(user.id||"");
  if(!userId)return false;
  const setting=await groupSettings(msg.chat,env),en=setting.language==="en";
- const args=String(msg.text||"").trim().split(/\\s+/).slice(1);
+ const args=String(msg.text||"").trim().split(/\s+/).slice(1);
  const profile={id:userId,username:user.username||null,firstName:user.first_name||"",lastName:user.last_name||""};
  const ensure=()=>ensureGameProfile(profile,env);
  if(command==="/language"){
@@ -544,13 +617,13 @@ async function groupCommand(msg,command,env){
   await groupReply(chatId,grant.meta.changes?(en?"🎁 Daily mission complete: +20 crystals, +25 XP. Balance: ":"🎁 مأموریت روزانه انجام شد: ۲۰ کریستال و ۲۵ تجربه گرفتی. موجودی: ")+Number(wallet?.crystals||0):(en?"Daily reward already claimed. Crystals: ":"پاداش امروز قبلاً دریافت شده. کریستال: ")+Number(wallet?.crystals||0),env);return true;
  }
  if(command==="/profile"){
-  await ensure();
-  const [p,w,c]=await Promise.all([
-   first(env.DB.prepare("SELECT xp,elo,rank_code FROM game_profiles WHERE telegram_user_id=?").bind(userId)),
-   first(env.DB.prepare("SELECT crystals FROM game_upgrade_wallets WHERE telegram_user_id=?").bind(userId)),
-   first(env.DB.prepare("SELECT COUNT(*) total FROM anime_character_ownership WHERE telegram_user_id=?").bind(userId))
-  ]);
-  await groupReply(chatId,en?"🏆 SW4G PROFILE\nXP: "+Number(p?.xp||0)+" · ELO: "+Number(p?.elo||1000)+"\nRank: "+(p?.rank_code||"rookie")+"\nCrystals: "+Number(w?.crystals||0)+"\nCharacters: "+Number(c?.total||0):"🏆 پروفایل SW4G\nتجربه: "+Number(p?.xp||0)+" · امتیاز: "+Number(p?.elo||1000)+"\nرتبه: "+(p?.rank_code||"rookie")+"\nکریستال: "+Number(w?.crystals||0)+"\nکاراکترها: "+Number(c?.total||0),env);return true;
+  await ensure();const [p,w,c]=await Promise.all([first(env.DB.prepare("SELECT xp,elo,rank_code FROM game_profiles WHERE telegram_user_id=?").bind(userId)),first(env.DB.prepare("SELECT crystals FROM game_upgrade_wallets WHERE telegram_user_id=?").bind(userId)),first(env.DB.prepare("SELECT COUNT(*) total FROM anime_character_ownership WHERE telegram_user_id=?").bind(userId))]);
+  const progress=getPlayerProgress(Number(p?.xp||0));
+  await groupReply(chatId,en?"🏆 SW4G PROFILE\\nLevel: "+progress.level+" · XP: "+progress.xp+" / "+progress.total_xp_for_next_level+"\\nELO: "+Number(p?.elo||1000)+" · Rank: "+(p?.rank_code||"rookie")+"\\nCrystals: "+Number(w?.crystals||0)+" · Characters: "+Number(c?.total||0):"🏆 پروفایل SW4G\\nسطح بازیکن: "+progress.level+" · تجربه: "+progress.xp+" / "+progress.total_xp_for_next_level+"\\nامتیاز: "+Number(p?.elo||1000)+" · رتبه: "+(p?.rank_code||"rookie")+"\\nکریستال: "+Number(w?.crystals||0)+" · کاراکترها: "+Number(c?.total||0),env);return true;
+ }
+ if(command==="/level"){
+  await ensure();const p=await first(env.DB.prepare("SELECT xp FROM game_profiles WHERE telegram_user_id=?").bind(userId)),v=getPlayerProgress(Number(p?.xp||0));
+  await groupReply(chatId,en?"🎖 PLAYER LEVEL "+v.level+"/100 · XP "+v.xp+" / "+v.total_xp_for_next_level+" · "+v.progress_percent+"%":"🎖 سطح بازیکن "+v.level+" از ۱۰۰ · تجربه "+v.xp+" / "+v.total_xp_for_next_level+" · پیشرفت "+v.progress_percent+"٪",env);return true;
  }
  if(command==="/upgrade"){
   await ensure();
@@ -566,9 +639,17 @@ async function groupCommand(msg,command,env){
   ]);await groupReply(chatId,en?ch.character_name_en+" upgraded to Lv."+(level+1)+" · Power +25":ch.character_name_fa+" به سطح "+(level+1)+" رسید · قدرت +۲۵",env);}
   catch{await groupReply(chatId,en?"Upgrade failed.":"ارتقا انجام نشد.",env);}return true;
  }
+ if(command==="/equip"){
+  await ensure();const code=String(args[0]||"").toLowerCase(),slot=Number(args[1]);
+  if(!/^[a-z0-9-]{2,60}$/.test(code)||!Number.isInteger(slot)||slot<1||slot>4){await groupReply(chatId,en?"Usage: /equip CODE SLOT(1-4)":"روش: /equip کد تکنیک خانه ۱ تا ۴",env);return true;}
+  const owned=await first(env.DB.prepare("SELECT technique_code FROM anime_player_techniques WHERE telegram_user_id=? AND technique_code=?").bind(userId,code));
+  if(!owned){await groupReply(chatId,en?"Learn the technique first with /learn.":"اول تکنیک را با /learn یاد بگیر.",env);return true;}
+  await env.DB.batch([env.DB.prepare("UPDATE anime_player_techniques SET equipped_slot=NULL,updated_at=? WHERE telegram_user_id=? AND equipped_slot=?").bind(dateUtc(),userId,slot),env.DB.prepare("UPDATE anime_player_techniques SET equipped_slot=?,updated_at=? WHERE telegram_user_id=? AND technique_code=?").bind(slot,dateUtc(),userId,code)]);
+  await groupReply(chatId,en?"Technique equipped in slot "+slot+".":"تکنیک در خانهٔ "+slot+" مجهز شد.",env);return true;
+ }
  if(command==="/techniques"){
-  await ensure();const ts=await rows(env.DB.prepare("SELECT c.technique_code,c.name_fa,c.name_en,c.tier_code,c.crystal_cost,p.level FROM anime_technique_catalog c LEFT JOIN anime_player_techniques p ON p.technique_code=c.technique_code AND p.telegram_user_id=? WHERE c.is_active=1 ORDER BY CASE c.tier_code WHEN 'mythic' THEN 1 WHEN 'legendary' THEN 2 WHEN 'epic' THEN 3 ELSE 4 END").bind(userId));
-  await groupReply(chatId,(en?"⚡ TECHNIQUES":"⚡ تکنیک‌ها")+"\n"+ts.map(t=>(t.level?"✓ ":"◇ ")+(en?t.name_en:t.name_fa)+" ["+t.technique_code+"] · "+t.tier_code.toUpperCase()+" · "+(t.level?"Lv."+t.level:"Cost "+t.crystal_cost)).join("\n")+"\n"+(en?"/learn <code> · /techup <code>":"/learn کد · /techup کد"),env);return true;
+  await ensure();const ts=await rows(env.DB.prepare("SELECT c.technique_code,c.name_fa,c.name_en,c.tier_code,c.crystal_cost,p.level,p.equipped_slot FROM anime_technique_catalog c LEFT JOIN anime_player_techniques p ON p.technique_code=c.technique_code AND p.telegram_user_id=? WHERE c.is_active=1 ORDER BY CASE c.tier_code WHEN 'mythic' THEN 1 WHEN 'legendary' THEN 2 WHEN 'epic' THEN 3 ELSE 4 END").bind(userId));
+  await groupReply(chatId,(en?"⚡ TECHNIQUES":"⚡ تکنیک‌ها")+"\n"+ts.map(t=>(t.level?"✓ ":"◇ ")+(en?t.name_en:t.name_fa)+" ["+t.technique_code+"] · "+t.tier_code.toUpperCase()+" · "+(t.level?"Lv."+t.level:"Cost "+t.crystal_cost)+(t.equipped_slot?" · SLOT "+t.equipped_slot:"")).join("\n")+"\n"+(en?"/learn <code> · /techup <code>":"/learn کد · /techup کد"),env);return true;
  }
  if(command==="/learn"||command==="/techup"){
   await ensure();const code=String(args[0]||"").toLowerCase(),buy=command==="/learn";
@@ -584,6 +665,11 @@ async function groupCommand(msg,command,env){
    await env.DB.batch(batch);await groupReply(chatId,en?(buy?"Unlocked ":"Upgraded ")+t.name_en+" · "+t.tier_code.toUpperCase():"تکنیک "+t.name_fa+" "+(buy?"خریداری شد":"ارتقا یافت")+" · "+t.tier_code.toUpperCase(),env);
   }catch{await groupReply(chatId,en?"Transaction failed.":"تراکنش ناموفق بود.",env);}return true;
  }
+ if(command==="/duel")return await createAnimeGroupDuel(msg,chatId,userId,env,en);
+ if(command==="/accept")return await acceptAnimeGroupDuel(msg,chatId,userId,args,env,en);
+ if(command==="/strike")return await strikeAnimeGroupDuel(msg,chatId,userId,args,env,en);
+ if(command==="/battle")return await showAnimeGroupBattle(msg,chatId,userId,args,env,en);
+ if(command==="/help"){await groupReply(chatId,en?"SW4G GROUP ARENA\\n/level · /daily · /profile\\n/summon · /collection · /upgrade\\n/techniques · /learn CODE · /techup CODE · /equip CODE SLOT\\n/clan create NAME · /clan join CODE · /clanwar CODE\\nReply to a player's message with /duel, then /accept CODE and /strike CODE.":"راهنمای آرنای گروهی SW4G\\n/level · /daily · /profile\\n/summon · /collection · /upgrade\\n/techniques · /learn کد · /techup کد · /equip کد خانه\\n/clan create نام · /clan join کد · /clanwar کد\\nروی پیام بازیکن ریپلای کن و /duel بزن؛ سپس /accept کد و /strike کد.",env);return true;}
  if(command==="/clan"){
   await ensure();const action=String(args[0]||"");
   if(action==="create"){
@@ -603,18 +689,23 @@ async function groupCommand(msg,command,env){
   await groupReply(chatId,c?(en?"Clan "+c.clan_name+" · Lv."+c.clan_level+" · "+c.members+" members · code "+c.clan_code:"کلن "+c.clan_name+" · سطح "+c.clan_level+" · "+c.members+" عضو · کد "+c.clan_code):(en?"Create: /clan create <name>":"ساخت کلن: /clan create نام"),env);return true;
  }
  if(command==="/clanwar"){
-  const a=await first(env.DB.prepare("SELECT c.clan_id,c.clan_name FROM game_clans c JOIN game_clan_members m ON m.clan_id=c.clan_id WHERE c.chat_id=? AND m.telegram_user_id=?").bind(chatId,userId));
-  const b=await first(env.DB.prepare("SELECT clan_id,clan_name FROM game_clans WHERE chat_id=? AND clan_code=?").bind(chatId,String(args[0]||"").toUpperCase()));
+  await run(env.DB.prepare("UPDATE game_clan_wars SET status='completed' WHERE chat_id=? AND status='active' AND ends_at<=?").bind(chatId,dateUtc()));
+  const own=await first(env.DB.prepare("SELECT c.clan_id,c.clan_name,m.role FROM game_clans c JOIN game_clan_members m ON m.clan_id=c.clan_id WHERE c.chat_id=? AND m.telegram_user_id=?").bind(chatId,userId));
+  if(!args[0]){
+   const w=own?await first(env.DB.prepare("SELECT w.score_a,w.score_b,w.ends_at,a.clan_name clan_a_name,b.clan_name clan_b_name FROM game_clan_wars w JOIN game_clans a ON a.clan_id=w.clan_a_id JOIN game_clans b ON b.clan_id=w.clan_b_id WHERE w.chat_id=? AND w.status='active' AND (w.clan_a_id=? OR w.clan_b_id=?) LIMIT 1").bind(chatId,own.clan_id,own.clan_id)):null;
+   await groupReply(chatId,w?"⚔️ "+w.clan_a_name+" "+w.score_a+" : "+w.score_b+" "+w.clan_b_name+"\\n"+(en?"Ends: ":"پایان: ")+w.ends_at:(en?"No active war. Leader: /clanwar CODE":"جنگ فعالی نیست. رهبر کلن: /clanwar کد"),env);return true;
+  }
+  if(!own||!["leader","officer"].includes(own.role)){await groupReply(chatId,en?"Only a clan leader or officer can start a war.":"فقط رهبر یا افسر کلن می‌تواند جنگ را آغاز کند.",env);return true;}
+  const rival=await first(env.DB.prepare("SELECT clan_id,clan_name FROM game_clans WHERE chat_id=? AND clan_code=?").bind(chatId,String(args[0]).toUpperCase()));
   const active=await first(env.DB.prepare("SELECT war_id FROM game_clan_wars WHERE chat_id=? AND status='active' AND ends_at>?").bind(chatId,dateUtc()));
-  if(!a||!b||a.clan_id===b.clan_id||active){await groupReply(chatId,en?"Usage: /clanwar <rival-code> (one active war per group)":"روش: /clanwar کد-کلن-حریف (هر گروه یک جنگ فعال)",env);return true;}
-  const now=Date.now();await run(env.DB.prepare("INSERT INTO game_clan_wars(war_id,chat_id,clan_a_id,clan_b_id,status,starts_at,ends_at) VALUES(?,?,?,?,'active',?,?)").bind(crypto.randomUUID(),chatId,a.clan_id,b.clan_id,new Date(now).toISOString(),new Date(now+86400000).toISOString()));
-  await groupReply(chatId,en?"⚔️ 24h clan war started: "+a.clan_name+" vs "+b.clan_name+". /clanattack scores once per day.":"⚔️ جنگ ۲۴ ساعته آغاز شد: "+a.clan_name+" در برابر "+b.clan_name+". /clanattack روزی یک امتیاز.",env);return true;
+  if(!rival||rival.clan_id===own.clan_id||active){await groupReply(chatId,en?"Invalid rival or another war is active.":"کلن حریف معتبر نیست یا جنگ دیگری فعال است.",env);return true;}
+  const now=Date.now();await run(env.DB.prepare("INSERT INTO game_clan_wars(war_id,chat_id,clan_a_id,clan_b_id,status,starts_at,ends_at) VALUES(?,?,?,?,'active',?,?)").bind(crypto.randomUUID(),chatId,own.clan_id,rival.clan_id,new Date(now).toISOString(),new Date(now+86400000).toISOString()));
+  await groupReply(chatId,en?"⚔️ 24-hour war started: "+own.clan_name+" vs "+rival.clan_name+". Reply to a rival member with /duel to fight.":"⚔️ جنگ ۲۴ ساعته آغاز شد: "+own.clan_name+" مقابل "+rival.clan_name+". برای نبرد، روی پیام عضو کلن حریف ریپلای کن و /duel بزن.",env);return true;
  }
  if(command==="/clanattack"){
-  const m=await first(env.DB.prepare("SELECT m.clan_id FROM game_clan_members m JOIN game_clans c ON c.clan_id=m.clan_id WHERE c.chat_id=? AND m.telegram_user_id=?").bind(chatId,userId));
-  const now=dateUtc(),w=await first(env.DB.prepare("SELECT war_id,clan_a_id,clan_b_id FROM game_clan_wars WHERE chat_id=? AND status='active' AND starts_at<=? AND ends_at>? AND (clan_a_id=? OR clan_b_id=?) LIMIT 1").bind(chatId,now,now,m?.clan_id||"",m?.clan_id||""));
-  if(!m||!w){await groupReply(chatId,en?"No active war for your clan.":"برای کلن تو جنگ فعالی نیست.",env);return true;}
-  try{await env.DB.batch([env.DB.prepare("INSERT INTO game_clan_war_actions(war_id,telegram_user_id,action_date,clan_id) VALUES(?,?,date('now'),?)").bind(w.war_id,userId,m.clan_id),env.DB.prepare("UPDATE game_clan_wars SET score_a=score_a+CASE WHEN clan_a_id=? THEN 1 ELSE 0 END,score_b=score_b+CASE WHEN clan_b_id=? THEN 1 ELSE 0 END WHERE war_id=?").bind(m.clan_id,m.clan_id,w.war_id)]);await groupReply(chatId,en?"Clan +1 war point!":"یک امتیاز برای کلنت ثبت شد!",env);}catch{await groupReply(chatId,en?"You already scored today.":"امروز قبلاً امتیاز گرفته‌ای.",env);}return true;
+  const own=await first(env.DB.prepare("SELECT c.clan_id FROM game_clans c JOIN game_clan_members m ON m.clan_id=c.clan_id WHERE c.chat_id=? AND m.telegram_user_id=?").bind(chatId,userId));
+  const w=own?await first(env.DB.prepare("SELECT w.score_a,w.score_b,a.clan_name clan_a_name,b.clan_name clan_b_name FROM game_clan_wars w JOIN game_clans a ON a.clan_id=w.clan_a_id JOIN game_clans b ON b.clan_id=w.clan_b_id WHERE w.chat_id=? AND w.status='active' AND w.ends_at>? AND (w.clan_a_id=? OR w.clan_b_id=?) LIMIT 1").bind(chatId,dateUtc(),own.clan_id,own.clan_id)):null;
+  await groupReply(chatId,w?(en?"War score: ":"نتیجه جنگ: ")+w.clan_a_name+" "+w.score_a+" : "+w.score_b+" "+w.clan_b_name+(en?". Win a clan-war /duel to score.":". برای امتیاز، نبرد /duel را در جنگ کلن ببر."):(en?"No active clan war.":"جنگ فعالی برای کلن تو وجود ندارد."),env);return true;
  }
  return false;
 }
@@ -848,7 +939,7 @@ async function adminApi(path, request, env) {
     try {
       const configured = await telegramCall(env.TELEGRAM_BOT_TOKEN,"setWebhook",{url,secret_token:env.TELEGRAM_WEBHOOK_SECRET,allowed_updates:["message","callback_query","pre_checkout_query"],drop_pending_updates:false});
       await telegramCall(env.TELEGRAM_BOT_TOKEN,"setMyCommands",{commands:[
-        {command:"start",description:"شروع و منوی اصلی"},{command:"sw4g",description:"فعال‌سازی آرنای گروه"},{command:"language",description:"تنظیم زبان گروه"},{command:"daily",description:"پاداش روزانه گروه"},{command:"upgrade",description:"ارتقای کاراکتر"},{command:"techniques",description:"آرشیو تکنیک‌ها"},{command:"learn",description:"خرید تکنیک"},{command:"techup",description:"ارتقای تکنیک"},{command:"clan",description:"مدیریت کلن"},{command:"clanwar",description:"جنگ کلن"},{command:"clanattack",description:"امتیاز جنگ کلن"},{command:"games",description:"ورود به بازی‌ها"},{command:"profile",description:"پروفایل و توکن‌ها"},{command:"anime",description:"ورود به آرنای انیمه"},{command:"summon",description:"احضار رایگان کاراکتر"},{command:"collection",description:"کلکسیون کاراکترها"},{command:"wheel",description:"گردونه روزانه"},{command:"store",description:"فروشگاه دیجیتال"},{command:"help",description:"راهنمای استفاده"},{command:"support",description:"پشتیبانی"},{command:"terms",description:"شرایط استفاده"},{command:"paysupport",description:"پشتیبانی پرداخت"}
+        {command:"start",description:"شروع و منوی اصلی"},{command:"sw4g",description:"فعال‌سازی آرنای گروه"},{command:"language",description:"تنظیم زبان گروه"},{command:"daily",description:"پاداش روزانه گروه"},{command:"level",description:"سطح بازیکن"},{command:"duel",description:"چالش نبرد با ریپلای"},{command:"accept",description:"پذیرش نبرد"},{command:"strike",description:"حمله در نبرد"},{command:"battle",description:"وضعیت نبرد"},{command:"upgrade",description:"ارتقای کاراکتر"},{command:"techniques",description:"آرشیو تکنیک‌ها"},{command:"learn",description:"یادگیری تکنیک"},{command:"techup",description:"ارتقای تکنیک"},{command:"equip",description:"تجهیز تکنیک"},{command:"clan",description:"مدیریت کلن"},{command:"clanwar",description:"جنگ کلن"},{command:"clanattack",description:"وضعیت جنگ کلن"},{command:"games",description:"ورود به بازی‌ها"},{command:"profile",description:"پروفایل و توکن‌ها"},{command:"anime",description:"ورود به آرنای انیمه"},{command:"summon",description:"احضار رایگان کاراکتر"},{command:"collection",description:"کلکسیون کاراکترها"},{command:"wheel",description:"گردونه روزانه"},{command:"store",description:"فروشگاه دیجیتال"},{command:"help",description:"راهنمای استفاده"},{command:"support",description:"پشتیبانی"},{command:"terms",description:"شرایط استفاده"},{command:"paysupport",description:"پشتیبانی پرداخت"}
       ]});
       await telegramCall(env.TELEGRAM_BOT_TOKEN,"setChatMenuButton",{menu_button:{type:"web_app",text:"SW4G Games",web_app:{url:appUrl(env)+"/arcade.html"}}});
       return json({configured:configured===true,webhook_url:url});
@@ -870,7 +961,7 @@ async function webhook(request, env) {
     if(update.callback_query && await groupCallback(update.callback_query,env)) return json({ok:true});
     const msg = update.message;
     if (msg && typeof msg.text === "string" && msg.chat && msg.chat.id) {
-      const command = msg.text.trim().split(/\\s+/)[0].split("@")[0];
+      const command = msg.text.trim().split(/\s+/)[0].split("@")[0];
       if(isGroupChat(msg.chat) && await groupCommand(msg,command,env)) return json({ok:true});
       const storeUrl = appUrl(env);
       const gameUrl = storeUrl + "/arcade.html";
