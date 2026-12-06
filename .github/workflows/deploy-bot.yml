@@ -19,6 +19,14 @@ on:
         options:
           - "no"
           - "yes"
+      confirm_webhook_route:
+        description: "Confirm getWebhookInfo shows the existing sw4g-bot URL using /telegram/webhook or /api/telegram/webhook."
+        type: choice
+        required: true
+        default: "no"
+        options:
+          - "no"
+          - "yes"
       confirm_bot_deploy:
         description: "Confirm migrations and deployment may target ONLY sw4g-bot and sw4g-staging."
         type: choice
@@ -37,7 +45,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/cloudflare-staging-integration' && inputs.confirm_backup_restore == 'yes' && inputs.confirm_bot_identity == 'yes' && inputs.confirm_bot_deploy == 'yes'
+    if: github.ref == 'refs/heads/cloudflare-staging-integration' && inputs.confirm_backup_restore == 'yes' && inputs.confirm_bot_identity == 'yes' && inputs.confirm_webhook_route == 'yes' && inputs.confirm_bot_deploy == 'yes'
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 25
