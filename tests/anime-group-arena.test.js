@@ -47,6 +47,23 @@ test("guard action reduces damage received during the same speed-ordered round",
   assert.equal(result.players.find(player=>player.user_id==="u2").energy,80);
 });
 
+test("simultaneous guard protects against a faster attacker resolving first", () => {
+  const players=fighters();
+  players[0].speed=40;
+  players[1].speed=10;
+  players[2].speed=5;
+  const actions=[
+    {user_id:"u1",action_code:"attack",target_token:"bbbbbbbb"},
+    {user_id:"u2",action_code:"guard",target_token:null},
+    {user_id:"u3",action_code:"guard",target_token:null}
+  ];
+  const result=resolveArenaRound({players,actions,seed:88});
+  const hit=result.events.find(event=>event.actor_user_id==="u1");
+  assert.ok(hit.damage < Math.floor(180*0.30));
+  assert.equal(result.events[0].actor_user_id,"u1");
+  assert.equal(result.players.find(player=>player.user_id==="u2").energy,80);
+});
+
 test("special action spends energy and falls back to a normal strike when energy is insufficient", () => {
   const players=fighters();
   players[0].energy=10;
