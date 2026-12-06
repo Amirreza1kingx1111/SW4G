@@ -1,7 +1,7 @@
 # SW4G Staging Release Gates
 
 **Last checked:** 2026-12-06  
-**Working branch:** `fix/legacy-token-ledger-compat`  
+**Working branch:** `cloudflare-staging-integration`  
 **Primary review PR:** [#2](https://github.com/Amirreza1kingx1111/SW4G/pull/2) (Draft, unmerged)
 
 ## Verified Cloudflare state
@@ -38,10 +38,10 @@ Migrations 0001 and 0002 use `IF NOT EXISTS` for their existing tables, indexes,
 - `main` is the default branch.
 - `cloudflare-staging-integration` contains the isolated Worker source, D1 configuration, arcade, and local validation workflow.
 - PR #5 was merged into `cloudflare-staging-integration` at `03b6c9408c8a34216728fea5b47340fb8208e0d6`; its staging validation passed in run `47642163501`.
-- PR #6 (`fix/legacy-token-ledger-compat`) is an open Draft compatibility review. It adds the `game_token_ledger` separation, preserves the current webhook route, and introduces `wrangler.bot.jsonc` for the existing `sw4g-bot` target. It has not been merged or deployed.
-- PR #1, #2, and #3 remain separate historical drafts. The staging validation workflow has not yet been observed running for PR #6.
-- GitHub Actions checks validate source, deterministic tests, disposable local D1 migrations, and a Worker dry-run; none of those steps deploy the bot.
-- The manual deployment workflow still targets the isolated `sw4g-staging` Worker. The new bot config is only a reviewed target definition; do not deploy until the backup and migration-ledger gates are resolved.
+- PR #6 (`fix/legacy-token-ledger-compat`) was merged into this branch as commit `25cf4b3d2a66a004efeaf61b17299164812fad53` after PR validation run `47643867205` passed. The merged change isolates `game_token_ledger`, preserves both webhook paths, adds a legacy-schema migration fixture, and provides `wrangler.bot.jsonc` for the existing `sw4g-bot` target.
+- PR #1, #2, and #3 remain separate historical drafts.
+- PR validation run `47643867205` passed syntax, deterministic game tests, contract checks, legacy fixture seeding, all migrations, preservation verification, and both Worker dry-runs. The post-merge push validation is tracked separately.
+- CI checks do not deploy the bot. The manual deployment workflow still targets the isolated `sw4g-staging` Worker. The bot config is a reviewed deployment target only; do not deploy until the backup restore gate is resolved.
 
 ## Current application capability
 
