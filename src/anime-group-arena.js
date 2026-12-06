@@ -82,7 +82,11 @@ export function resolveArenaRound({ players:inputPlayers, actions, seed }) {
   const randomInt = seededRandom(seed);
   const order = living.map(player => ({player, tie:randomInt(0x100000)}))
     .sort((a,b) => b.player.speed-a.player.speed || a.tie-b.tie);
-  const guarded = new Set();
+  // Actions are selected simultaneously, so a guard must be active for the whole round,
+  // even when a faster attacker resolves before the defender's own turn.
+  const guarded = new Set(players
+    .filter(player => byUser.get(player.user_id)?.action_code === "guard")
+    .map(player => player.token));
   const events = [];
 
   for (const entry of order) {
@@ -91,7 +95,6 @@ export function resolveArenaRound({ players:inputPlayers, actions, seed }) {
     if (actor.alive !== 1) continue;
 
     if (action.action_code === "guard") {
-      guarded.add(actor.token);
       actor.energy = Math.min(MAX_ENERGY, actor.energy + 20);
       events.push({
         sequence:events.length+1,
