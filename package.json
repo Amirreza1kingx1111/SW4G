@@ -11,9 +11,8 @@
     "verify": "node scripts/verify-cloudflare-contracts.mjs",
     "test": "node --test tests/*.test.js",
     "dev:bot": "wrangler dev --config wrangler.bot.jsonc",
-    "deploy:bot": "wrangler deploy --config wrangler.bot.jsonc",
-    "d1:migrate:bot": "wrangler d1 migrations apply sw4g-staging --remote --config wrangler.bot.jsonc",
-    "verify:legacy-migration": "node scripts/verify-legacy-d1-migration.mjs"
+    "verify:legacy-migration": "node scripts/verify-legacy-d1-migration.mjs",
+    "deploy:bot:dry-run": "wrangler deploy --dry-run --config wrangler.bot.jsonc"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
