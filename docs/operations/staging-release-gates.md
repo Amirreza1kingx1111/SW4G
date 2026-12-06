@@ -25,12 +25,13 @@
 - Sampled staging business tables (`products`, `orders`, `daily_claims`, `telegram_updates`, and `support_tickets`) currently contain zero rows.
 - Read-only SQL against production confirms that its only table is `_cf_KV`; no application tables or migration ledger are present.
 - A previous `PRAGMA integrity_check` attempt was rejected with `SQLITE_AUTH`; database integrity is not claimed as fully verified.
+- A fresh D1 export completed on 2026-12-06 at bookmark `00000015-00000000-00005139-9ccf74daadc109cdc2249528f88c1371`. The export artifact was generated successfully, but its SQL file has not been downloaded and restore-tested; treat it as an unverified backup, not a proven recovery point.
 
 ### Migration policy
 
 Migration `0003_game_economy.sql` has been changed on the compatibility branch to use `game_token_ledger`, preserving the legacy `token_ledger` table for the currently deployed bot. It has **not** been applied to remote staging or production. The staging D1 migration ledger is still missing.
 
-Do not apply remote migrations, create replacement databases, delete or rename databases, or deploy Workers until the existing staging schema and missing migration ledger have a reviewed, non-destructive baseline plan and a restorable backup that has been tested by restoring it to a disposable database. The legacy webhook route is now accepted by the new source, but this compatibility change is not deployed.
+Migrations 0001 and 0002 use `IF NOT EXISTS` for their existing tables, indexes, and trigger, so they can be replayed by Wrangler to create its missing migration ledger without replacing existing objects. Migrations 0003 onward must still be validated on a disposable database first. Do not apply remote migrations or deploy Workers until the exported SQL has been downloaded and successfully restored into a disposable database. The legacy webhook route is accepted by the new source, but this compatibility change is not deployed.
 
 ## GitHub and CI state
 
@@ -87,16 +88,17 @@ Do not apply remote migrations, create replacement databases, delete or rename d
 
 ## Required gates before staging deployment
 
-- [ ] Reconcile the existing staging schema with migrations 0001 and 0002.
-- [ ] Create and verify a safe Wrangler migration-ledger baseline; do not re-run migrations blindly.
-- [ ] Confirm a restorable staging backup.
-- [ ] Apply migration 0003 to a disposable local database and keep CI green.
-- [ ] Configure and test staging-only Bot API secrets without exposing their values.
+- [x] Reconcile the existing staging schema with migrations 0001 and 0002 using read-only SQL.
+- [ ] Download the completed export and restore it into a disposable database to prove recoverability.
+- [ ] Run migrations 0001-0008 against a disposable D1 database; verify the new `game_token_ledger` does not collide with legacy tables.
+- [ ] Obtain a green CI run for PR #6 before merging.
+- [ ] Verify `getMe` and `getWebhookInfo` securely so the existing token is confirmed to belong to `@AnimeSW4G_bot` and the current webhook URL is known.
+- [ ] Confirm `wrangler.bot.jsonc` preserves the two existing secret bindings when preparing the bot deployment.
+- [ ] Configure the bot `APP_URL` and one-minute expiry cron from `wrangler.bot.jsonc`.
+- [ ] Apply the reviewed migrations to staging and verify every new table, index, and trigger.
 - [ ] Configure wheel reward amounts/weights through the protected owner API after review.
-- [ ] Wire fixed Stars token bundles and premium-game entitlements; test duplicate-payment handling.
-- [ ] Configure Cloudflare Access and verify the owner/admin identity.
-- [ ] Complete server-authoritative game-result validation before granting gameplay tokens.
-- [ ] Implement and test online rooms with authoritative state before enabling matchmaking.
-- [ ] Complete touch, keyboard, reduced-motion, and low-end Android QA.
-- [ ] Obtain explicit approval before a staging deployment.
-- [ ] Keep production separate; production migration, webhook cutover, and deployment each require separate review and explicit approval.
+- [ ] Test fixed Stars fulfillment and duplicate-payment idempotency in a controlled test environment; real payment configuration requires parent/guardian supervision.
+- [ ] Run end-to-end Telegram tests for summon, progression, group language, 1v1 duel, eight-player Arena, round timeout, and 24-hour clan war.
+- [ ] Complete artwork, duplicate-art prevention, touch, low-end Android, and visual QA.
+- [ ] Obtain explicit approval before deploying the new source to `sw4g-bot`; preserve the existing webhook path during cutover.
+- [ ] Keep production separate; production migration and deployment each require separate review and explicit approval.
