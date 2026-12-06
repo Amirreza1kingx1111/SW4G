@@ -27,7 +27,7 @@ test("wheel reward selection is server-side, secure, and limited by the database
 
 test("Stars fulfillment grants fixed token packs and premium game entitlements idempotently", () => {
   assert.match(worker, /token_pack_purchase/);
-  assert.match(worker, /INSERT OR IGNORE INTO token_ledger/);
+  assert.match(worker, /INSERT OR IGNORE INTO game_token_ledger/);
   assert.match(worker, /INSERT OR IGNORE INTO game_entitlements/);
   assert.match(worker, /telegram_payment_charge_id/);
   assert.match(worker, /delivery_manual_review/);

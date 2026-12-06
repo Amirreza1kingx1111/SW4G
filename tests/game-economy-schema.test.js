@@ -7,16 +7,16 @@ const migration = readFileSync(new URL("../migrations-cloudflare/0003_game_econo
 test("game economy migration is additive and does not drop existing data", () => {
   assert.match(migration, /CREATE TABLE IF NOT EXISTS game_profiles/);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS token_wallets/);
-  assert.match(migration, /CREATE TABLE IF NOT EXISTS token_ledger/);
+  assert.match(migration, /CREATE TABLE IF NOT EXISTS game_token_ledger/);
   assert.doesNotMatch(migration, /\bDROP\s+(TABLE|INDEX|TRIGGER)\b/i);
   assert.doesNotMatch(migration, /\bDELETE\s+FROM\b/i);
 });
 
 test("token ledger rejects negative balances and is append-only", () => {
   assert.match(migration, /RAISE\(ABORT, 'insufficient_tokens'\)/);
-  assert.match(migration, /trg_token_ledger_apply/);
-  assert.match(migration, /trg_token_ledger_no_update/);
-  assert.match(migration, /trg_token_ledger_no_delete/);
+  assert.match(migration, /trg_game_token_ledger_apply/);
+  assert.match(migration, /trg_game_token_ledger_no_update/);
+  assert.match(migration, /trg_game_token_ledger_no_delete/);
 });
 
 test("wheel has one spin per player per date and only configured rewards", () => {

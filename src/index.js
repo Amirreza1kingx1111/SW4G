@@ -164,11 +164,12 @@ async function telegramStatus(request, env) {
       telegramCall(env.TELEGRAM_BOT_TOKEN,"getWebhookInfo",{})
     ]);
     const expected = appUrl(env) + "/api/telegram/webhook";
+    const legacyExpected = appUrl(env) + "/telegram/webhook";
     return json({
       bot:{ id:bot.id, username:bot.username, is_bot:bot.is_bot },
       webhook:{
         configured:Boolean(webhookInfo.url),
-        matches_expected_url:webhookInfo.url===expected,
+        matches_expected_url:webhookInfo.url===expected || webhookInfo.url===legacyExpected,
         url:webhookInfo.url || null,
         pending_update_count:Number(webhookInfo.pending_update_count || 0),
         last_error_date:webhookInfo.last_error_date || null,
@@ -1034,7 +1035,7 @@ async function spinWheel(body, env) {
     const statements = [];
     if (tokenAmount > 0) {
       statements.push(env.DB.prepare(
-        "INSERT INTO token_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json) VALUES(?,?,?,'wheel_reward',?,?)"
+        "INSERT INTO game_token_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json) VALUES(?,?,?,'wheel_reward',?,?)"
       ).bind(ledgerRef,user.id,tokenAmount,spinRef,JSON.stringify({reward_code:selected.reward_code})));
     }
     statements.push(env.DB.prepare(
@@ -1353,7 +1354,7 @@ async function webhook(request, env) {
         if (offer && offer.offer_type === "token_pack") {
           const amount = Number(offer.token_amount);
           await run(env.DB.prepare(
-            "INSERT OR IGNORE INTO token_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json) VALUES(?,?,?,'token_pack_purchase',?,?)"
+            "INSERT OR IGNORE INTO game_token_ledger(entry_ref,telegram_user_id,delta,reason,source_ref,metadata_json) VALUES(?,?,?,'token_pack_purchase',?,?)"
           ).bind("purchase:"+order.order_ref,order.telegram_user_id,amount,order.order_ref,JSON.stringify({order_ref:order.order_ref,product_id:order.product_id})));
           const wallet = await first(env.DB.prepare("SELECT balance FROM token_wallets WHERE telegram_user_id=?").bind(order.telegram_user_id));
           messageText = "پرداخت با موفقیت تأیید شد. "+amount+" توکن به حساب SW4G اضافه شد. موجودی فعلی: "+Number(wallet?.balance||0);
@@ -1410,7 +1411,7 @@ export default {
       if (path === "/api/game/wheel/spin" && request.method === "POST") return await spinWheel(await readJson(request),env);
       if (path === "/api/telegram/health" && request.method === "GET") return await telegramHealth(env);
       if (request.method === "OPTIONS" && path.startsWith("/api/")) return new Response(null,{status:204,headers:{"access-control-allow-methods":"GET,POST,OPTIONS","access-control-allow-headers":"content-type,x-telegram-bot-api-secret-token"}});
-      if (path === "/api/telegram/webhook" && request.method === "POST") return await webhook(request,env);
+      if ((path === "/api/telegram/webhook" || path === "/telegram/webhook") && request.method === "POST") return await webhook(request,env);
       if (path === "/api/telegram/membership" && request.method === "POST") return await membership(await readJson(request),env);
       if (path === "/api/daily-claim" && request.method === "POST") return await dailyClaim(await readJson(request),env);
       if (path === "/api/orders/create" && request.method === "POST") return await createOrder(await readJson(request),env);
