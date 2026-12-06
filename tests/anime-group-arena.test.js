@@ -89,6 +89,7 @@ test("staging schema enforces eight-player rooms, private round actions, and ide
   assert.match(migration,/UNIQUE\(room_id,round_no,sequence_no\)/);
   assert.match(migration,/trg_anime_arena_capacity/);
   assert.match(migration,/trg_anime_arena_reward_apply/);
+  assert.match(migration,/image_message_id INTEGER/);
 });
 
 test("Worker exposes Telegram group-only lobby, join, start, leave, and callback actions", () => {
@@ -99,4 +100,6 @@ test("Worker exposes Telegram group-only lobby, join, start, leave, and callback
   assert.ok(worker.includes('data.startsWith("sw4g_arena:")'));
   assert.ok(worker.includes("answerCallbackQuery"));
   assert.ok(worker.includes("editMessageText"));
+  assert.ok(worker.includes("sendPhoto"));
+  assert.ok(worker.includes("editMessageMedia"));
 });
