@@ -114,7 +114,7 @@ test("staging Worker schedules expiry sweeps without changing production config"
   const config=readFileSync(new URL("../wrangler.staging.jsonc",import.meta.url),"utf8");
   assert.ok(worker.includes("async scheduled(_controller, env, ctx)"));
   assert.ok(worker.includes("sweepExpiredArenaRooms(env)"));
-  assert.match(config,/"crons"\\s*:\\s*\\["\\* \\* \\* \\* \\*"\\]/);
+  assert.ok(config.includes('"crons": ["* * * * *"]'));
 });
 
 test("arena round timeout auto-locks missing actions as guard and rejects stale callbacks", () => {
