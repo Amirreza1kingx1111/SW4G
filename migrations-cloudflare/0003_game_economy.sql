@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS token_wallets (
 );
 
 -- The ledger is append-only. Wallet balance is changed only by its insert trigger.
-CREATE TABLE IF NOT EXISTS token_ledger (
+CREATE TABLE IF NOT EXISTS game_token_ledger (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   entry_ref TEXT NOT NULL UNIQUE,
   telegram_user_id TEXT NOT NULL REFERENCES token_wallets(telegram_user_id) ON DELETE RESTRICT,
@@ -39,14 +39,14 @@ CREATE TABLE IF NOT EXISTS token_ledger (
   UNIQUE (reason, source_ref)
 );
 
-CREATE INDEX IF NOT EXISTS idx_token_ledger_user_created
-  ON token_ledger(telegram_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_game_token_ledger_user_created
+  ON game_token_ledger(telegram_user_id, created_at DESC);
 
-CREATE INDEX IF NOT EXISTS idx_token_ledger_source
-  ON token_ledger(source_ref);
+CREATE INDEX IF NOT EXISTS idx_game_token_ledger_source
+  ON game_token_ledger(source_ref);
 
-CREATE TRIGGER IF NOT EXISTS trg_token_ledger_validate
-BEFORE INSERT ON token_ledger
+CREATE TRIGGER IF NOT EXISTS trg_game_token_ledger_validate
+BEFORE INSERT ON game_token_ledger
 BEGIN
   SELECT CASE
     WHEN NOT EXISTS (
@@ -60,8 +60,8 @@ BEGIN
   END;
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_token_ledger_apply
-AFTER INSERT ON token_ledger
+CREATE TRIGGER IF NOT EXISTS trg_game_token_ledger_apply
+AFTER INSERT ON game_token_ledger
 BEGIN
   UPDATE token_wallets
   SET balance = balance + NEW.delta,
@@ -69,16 +69,16 @@ BEGIN
   WHERE telegram_user_id = NEW.telegram_user_id;
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_token_ledger_no_update
-BEFORE UPDATE ON token_ledger
+CREATE TRIGGER IF NOT EXISTS trg_game_token_ledger_no_update
+BEFORE UPDATE ON game_token_ledger
 BEGIN
-  SELECT RAISE(ABORT, 'token_ledger_immutable');
+  SELECT RAISE(ABORT, 'game_token_ledger_immutable');
 END;
 
-CREATE TRIGGER IF NOT EXISTS trg_token_ledger_no_delete
-BEFORE DELETE ON token_ledger
+CREATE TRIGGER IF NOT EXISTS trg_game_token_ledger_no_delete
+BEFORE DELETE ON game_token_ledger
 BEGIN
-  SELECT RAISE(ABORT, 'token_ledger_immutable');
+  SELECT RAISE(ABORT, 'game_token_ledger_immutable');
 END;
 
 CREATE TABLE IF NOT EXISTS game_catalog (
@@ -154,7 +154,7 @@ CREATE TABLE IF NOT EXISTS wheel_spins (
   spin_date TEXT NOT NULL,
   reward_code TEXT NOT NULL REFERENCES wheel_reward_config(reward_code) ON DELETE RESTRICT,
   token_amount INTEGER NOT NULL CHECK (token_amount >= 0),
-  ledger_entry_ref TEXT UNIQUE REFERENCES token_ledger(entry_ref) ON DELETE RESTRICT,
+  ledger_entry_ref TEXT UNIQUE REFERENCES game_token_ledger(entry_ref) ON DELETE RESTRICT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (telegram_user_id, spin_date)
 );
