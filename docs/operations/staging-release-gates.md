@@ -41,8 +41,8 @@ Migrations 0001 and 0002 use `IF NOT EXISTS` for their existing tables, indexes,
 - PR #6 (`fix/legacy-token-ledger-compat`) was merged into this branch as commit `25cf4b3d2a66a004efeaf61b17299164812fad53` after PR validation run `47643867205` passed. The merged change isolates `game_token_ledger`, preserves both webhook paths, adds a legacy-schema migration fixture, and provides `wrangler.bot.jsonc` for the existing `sw4g-bot` target.
 - PR #1, #2, and #3 remain separate historical drafts.
 - PR validation run `47643867205` passed syntax, deterministic game tests, contract checks, legacy fixture seeding, all migrations, preservation verification, and both Worker dry-runs. The post-merge push validation is tracked separately.
-- CI checks do not deploy the bot. The new `.github/workflows/deploy-bot.yml` is a guarded manual rollout workflow; it requires explicit confirmations for a restore-tested backup, verified `getMe` identity, and deployment to only `sw4g-bot` / `sw4g-staging`. It re-runs local validation, applies remote migrations, deploys the bot config, and checks `/api/telegram/health`. It does not call `setWebhook`.
-- Post-merge validation run `47644096351` passed, including both the staging Worker and existing-bot Worker dry-runs. The manual rollout has not been run.
+- CI checks do not deploy the bot. The new `.github/workflows/deploy-bot.yml` is a guarded manual rollout workflow; it requires explicit confirmations for a restore-tested backup, verified `getMe` identity, the existing `getWebhookInfo` route, and deployment to only `sw4g-bot` / `sw4g-staging`. It re-runs local validation, applies remote migrations, deploys the bot config, and checks `/api/telegram/health`. It does not call `setWebhook`.
+- Post-merge validation run `47644310010` passed, including all eight migrations against the legacy-schema fixture and both Worker dry-runs. The manual rollout has not been run.
 
 ## Current application capability
 
