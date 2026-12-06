@@ -19,5 +19,8 @@
   "vars": {
     "APP_URL": "https://sw4g-staging.akamirreza25.workers.dev",
     "TELEGRAM_CHANNEL": "@Lil_SW4G"
+  },
+  "triggers": {
+    "crons": ["* * * * *"]
   }
 }
