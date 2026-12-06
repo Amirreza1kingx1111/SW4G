@@ -164,11 +164,12 @@ async function telegramStatus(request, env) {
       telegramCall(env.TELEGRAM_BOT_TOKEN,"getWebhookInfo",{})
     ]);
     const expected = appUrl(env) + "/api/telegram/webhook";
+    const legacyExpected = appUrl(env) + "/telegram/webhook";
     return json({
       bot:{ id:bot.id, username:bot.username, is_bot:bot.is_bot },
       webhook:{
         configured:Boolean(webhookInfo.url),
-        matches_expected_url:webhookInfo.url===expected,
+        matches_expected_url:webhookInfo.url===expected || webhookInfo.url===legacyExpected,
         url:webhookInfo.url || null,
         pending_update_count:Number(webhookInfo.pending_update_count || 0),
         last_error_date:webhookInfo.last_error_date || null,
