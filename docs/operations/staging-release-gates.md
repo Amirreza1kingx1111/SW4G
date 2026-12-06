@@ -36,43 +36,38 @@ Do not apply remote migrations, create replacement databases, delete or rename d
 
 - `main` is the default branch.
 - `cloudflare-staging-integration` contains the isolated Worker source, D1 configuration, arcade, and local validation workflow.
-- PR #1 (migration CI), PR #2 (staging integration), and PR #3 (manual staging workflow publication) remain Draft and unmerged.
-- PR #2's verifier was reconciled with the main-branch verifier in commit `e1d84d54cbbd247c1ef988f6c4dff3cbee8b9959`.
-- The current implementation's staging validation passed in run `47295682322`; the PR contract checks passed in run `47295687228`. These checks validate source, tests, disposable local D1 migrations, and a Worker dry-run. They do not deploy anything.
-- Cloudflare's direct Worker Builds repository integration was previously disconnected as a safeguard. GitHub Actions remains the intended controlled staging path.
-- PR #3's deployment workflow is manual and requires backup and staging-deploy confirmations plus protected staging environment secrets. Do not execute it until the release gates are resolved.
+- PR #5 was merged into `cloudflare-staging-integration` at `03b6c9408c8a34216728fea5b47340fb8208e0d6`; its staging validation passed in run `47642163501`.
+- PR #6 (`fix/legacy-token-ledger-compat`) is an open Draft compatibility review. It adds the `game_token_ledger` separation, preserves the current webhook route, and introduces `wrangler.bot.jsonc` for the existing `sw4g-bot` target. It has not been merged or deployed.
+- PR #1, #2, and #3 remain separate historical drafts. The staging validation workflow has not yet been observed running for PR #6.
+- GitHub Actions checks validate source, deterministic tests, disposable local D1 migrations, and a Worker dry-run; none of those steps deploy the bot.
+- The manual deployment workflow still targets the isolated `sw4g-staging` Worker. The new bot config is only a reviewed target definition; do not deploy until the backup and migration-ledger gates are resolved.
 
 ## Current application capability
 
 ### Implemented in staging source
 
 - Existing storefront and PWA assets are preserved.
-- Telegram Mini App `initData` signature verification is implemented.
-- Telegram Bot API webhook code supports game-first `/start`, `/games`, `/profile`, and `/wheel` commands, plus store/support commands. The Mini App menu points to the arcade in staging source.
-- Game profile and wallet bootstrap endpoints exist.
-- Daily reward wheel status/spin endpoints exist. The server selects weighted rewards using `crypto.getRandomValues`; the database enforces one spin per user per UTC date; token credit is recorded through the append-only ledger trigger.
-- Owner-only API endpoints can configure wheel rewards, game catalog entries, and fixed digital-goods offers, with admin audit records.
-- Additive migration 0003 defines profiles, wallets, token ledger, reward configuration, wheel history, game catalog, fixed digital-goods offers, entitlements, sessions, rooms, room players, and private owner-reviewed submissions.
-- Arcade UI now loads Telegram WebApp init data, displays token/rank profile fields, uses the Worker for wheel results, lists premium games and fixed token packs, and opens Telegram Stars invoices.
-- A cartoon 2.5D CSS layer adds stronger outlines, depth, color, and playful card surfaces while preserving a lightweight browser implementation.
-- Existing games remain 2048, memory matching, reaction timer, challenge-wheel predecessor, and local four-player Seven Khabith practice against three basic bots.
-- The card helper module and deterministic tests remain in place.
+- Telegram Mini App `initData` signature verification and Telegram Bot API webhook handling are implemented in staging source.
+- The staging source includes Telegram-native group Anime Arena lobbies for up to eight players, hidden per-round action selection, speed-ordered server resolution, attack/special/guard actions, timeout handling, and group-message board refreshes.
+- One-to-one anime duels, group-scoped clans, 24-hour clan-war records, and owner-only Persian/English group language selection are implemented in source.
+- RPG source includes character collection, daily summon limits, character progression up to level 100, upgrade currency, and rare/epic/legendary/mythic techniques.
+- The arcade/store source includes server-verified Mini App identity, game profile and wallet endpoints, a daily reward wheel, fixed Stars checkout, and owner-protected configuration APIs.
+- Deterministic unit tests cover combat resolution, group arena constraints, progression schema, clan-war constraints, and API contracts.
+- The existing browser arcade contains 2048, memory matching, reaction timer, and local card-game practice; it is not the same thing as global online card matchmaking.
 
 ### Not implemented or not activated yet
 
-- Migration 0003 has not been applied to remote staging; remote staging still has only the nine previous application tables.
-- Wheel reward configuration has no configured reward rows in remote D1. The owner UI/API is present in staging source, but the wheel remains unavailable until migration 0003 is applied to staging and the owner sets reward values and weights.
-- Game-result rewards are not yet granted. Only the wheel currently has a server-side token-award path.
-- Stars checkout is wired in staging source for fixed token bundles, premium-game unlocks, and cosmetic goods. It revalidates the product and entitlement before checkout, records payment/delivery events, and uses idempotent fulfillment. No real payment has been tested because the staging Worker is not deployed and the live webhook remains unchanged.
-- Game-result rewards are not yet granted. Only the wheel and fixed Stars token-pack fulfillment currently have server-side token-credit paths.
-- Hokm, Rummy, Trap Chess, and the complete original SW4G game set are not implemented.
-- Online rooms, invite codes, random matchmaking, authoritative multiplayer state, and live leaderboards are not implemented.
-- XP/ELO progression and exclusive-rank calculations are not implemented.
-- Heartbreak Zone submission and owner-review APIs/UI are not implemented.
-- The owner console now has forms for game catalog entries, fixed token/game/cosmetic offers, and wheel reward configuration. It remains protected by Cloudflare Access; the previously requested additional owner username/password layer is still pending.
-- The requested full cartoon art asset set and browser/device visual QA are not complete.
+- Migrations 0003 through 0008 have not been applied to remote staging. The existing remote D1 has the legacy schema and no `d1_migrations` ledger.
+- The new game economy migration now uses `game_token_ledger`; the old `token_ledger` remains reserved for the currently deployed legacy bot until a controlled cutover.
+- The wheel has no configured reward rows in remote D1. It will remain unavailable until migrations are safely applied and an owner configures reward values and weights.
+- The eight-player Anime Arena and RPG features exist in source but are not active in Telegram because `sw4g-bot` still runs the minimal `0.1.1` handler.
+- Character artwork is still placeholder catalog data; the requested complete, visually unique licensed art collection is not finished.
+- The full classic card-game set, global card matchmaking, leaderboards, and complete game-result token economy are not finished.
+- Stars checkout is wired in source for fixed token bundles, premium-game unlocks, and cosmetics, but no real payment has been tested. Paid random rewards, paid spins, wagering, and cash prizes are not part of the design.
+- Cloudflare Access admin protection exists in source; the additional owner username/password layer and end-to-end owner setup remain pending.
+- Touch, low-end Android, and full visual QA are not complete.
 
-The production Worker is not the active game API backend: its settings show no D1 binding and no Worker modules. The main-branch API files still use the original Hatchable runtime. The Cloudflare Worker source on the staging branch has not been deployed.
+`sw4g-bot` is the currently deployed Telegram bot Worker and still contains the minimal handler. `sw4g` is the static site Worker. The new `wrangler.bot.jsonc` points at the existing bot and staging D1, but has not been deployed.
 
 ## Telegram and Telepath
 
