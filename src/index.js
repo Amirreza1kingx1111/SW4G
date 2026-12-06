@@ -661,7 +661,7 @@ async function refreshArenaBoard(roomId,env) {
  const text=arenaBoardText(room,players,actions.length,recent);
  const markup=room.status==="selecting"?arenaKeyboard(room,players):{inline_keyboard:[]};
  const visualActor=recent.length?players.find(p=>p.telegram_user_id===recent[recent.length-1].actor_user_id):null;
- const visualPlayer=visualActor||players.find(p=>safeArenaImageUrl(p.art_asset_url));
+ const visualPlayer=safeArenaImageUrl(visualActor?.art_asset_url)?visualActor:players.find(p=>safeArenaImageUrl(p.art_asset_url));
  const imageUrl=safeArenaImageUrl(visualPlayer?.art_asset_url);
  if(imageUrl&&(!room.current_art_url||room.current_art_url!==imageUrl)){
   if(room.image_message_id){
