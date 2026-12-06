@@ -645,8 +645,26 @@ function arenaBoardText(room,players,locked,recentEvents=[]) {
 async function refreshArenaBoard(roomId,env) {
  let room=await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE room_id=?").bind(roomId));
  if(!room)return null;
- if(["lobby","selecting"].includes(room.status)&&room.expires_at<=dateUtc()){
-  await run(env.DB.prepare("UPDATE anime_arena_rooms SET status='expired',revision=revision+1,updated_at=? WHERE room_id=? AND status=?").bind(dateUtc(),roomId,room.status));
+ if(room.status==="lobby"&&room.expires_at<=dateUtc()){
+  await run(env.DB.prepare("UPDATE anime_arena_rooms SET status='expired',revision=revision+1,updated_at=? WHERE room_id=? AND status='lobby'").bind(dateUtc(),roomId));
+  room=await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE room_id=?").bind(roomId));
+ }
+ if(room.status==="selecting"&&room.expires_at<=dateUtc()){
+  const living=await rows(env.DB.prepare("SELECT telegram_user_id FROM anime_arena_players WHERE room_id=? AND is_alive=1").bind(roomId));
+  const locked=await rows(env.DB.prepare("SELECT telegram_user_id FROM anime_arena_actions WHERE room_id=? AND round_no=?").bind(roomId,room.round_no));
+  const lockedIds=new Set(locked.map(row=>String(row.telegram_user_id)));
+  const timeoutBatch=living.filter(player=>!lockedIds.has(String(player.telegram_user_id))).map(player=>
+   env.DB.prepare("INSERT OR IGNORE INTO anime_arena_actions(room_id,round_no,telegram_user_id,action_code,target_token,request_id) VALUES(?,?,?,'guard',NULL,?)")
+    .bind(roomId,room.round_no,player.telegram_user_id,"timeout:"+roomId+":"+room.round_no+":"+player.telegram_user_id)
+  );
+  timeoutBatch.push(env.DB.prepare(
+   "UPDATE anime_arena_rooms SET status='resolving',revision=revision+1,updated_at=? " +
+   "WHERE room_id=? AND status='selecting' AND expires_at<=? " +
+   "AND (SELECT COUNT(*) FROM anime_arena_actions WHERE room_id=? AND round_no=anime_arena_rooms.round_no) >= " +
+   "(SELECT COUNT(*) FROM anime_arena_players WHERE room_id=anime_arena_rooms.room_id AND is_alive=1)"
+  ).bind(dateUtc(),roomId,dateUtc(),roomId));
+  const timeoutResults=await env.DB.batch(timeoutBatch);
+  if(timeoutResults[timeoutResults.length-1]?.meta?.changes) await resolveArenaRoom(roomId,env);
   room=await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE room_id=?").bind(roomId));
  }
  if(room.status==="resolving"){
@@ -793,8 +811,12 @@ async function handleArenaCallback(q,env) {
  if(!match){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"دکمه معتبر نیست.",show_alert:true});return true;}
  const [,code,roundText,action,targetToken]=match;
  const chatId=String(q.message.chat.id),userId=String(q.from?.id||""),round=Number(roundText);
- const room=await arenaRoomByCode(code,chatId,env);
- if(!room||room.status!=="selecting"||Number(room.round_no)!==round||Number(room.message_id)!==Number(q.message.message_id)){
+ let room=await arenaRoomByCode(code,chatId,env);
+ if(room?.status==="selecting"&&room.expires_at<=dateUtc()){
+  await refreshArenaBoard(room.room_id,env);
+  room=await arenaRoomByCode(code,chatId,env);
+ }
+ if(!room||room.status!=="selecting"||room.expires_at<=dateUtc()||Number(room.round_no)!==round||Number(room.message_id)!==Number(q.message.message_id)){
   await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"این نوبت دیگر فعال نیست.",show_alert:true});return true;
  }
  const player=await first(env.DB.prepare("SELECT * FROM anime_arena_players WHERE room_id=? AND telegram_user_id=? AND is_alive=1").bind(room.room_id,userId));
