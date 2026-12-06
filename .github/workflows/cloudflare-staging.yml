@@ -30,7 +30,11 @@ jobs:
         run: npm test
       - name: Verify storefront, PWA, API and staging contracts
         run: npm run verify
-      - name: Apply migrations to disposable local D1
+      - name: Seed the legacy token-ledger schema in disposable local D1
+        run: npx wrangler d1 execute sw4g-staging --local --config wrangler.staging.jsonc --file tests/fixtures/legacy-token-ledger.sql
+      - name: Apply all migrations to disposable local D1
         run: npx wrangler d1 migrations apply sw4g-staging --local --config wrangler.staging.jsonc
+      - name: Verify legacy token data survives the new migrations
+        run: npm run verify:legacy-migration
       - name: Validate staging Worker bundle without deploying
         run: npx wrangler deploy --dry-run --outdir .wrangler-staging-dry-run --config wrangler.staging.jsonc
