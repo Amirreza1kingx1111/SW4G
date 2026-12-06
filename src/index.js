@@ -834,9 +834,11 @@ async function handleArenaCallback(q,env) {
   const target=await first(env.DB.prepare("SELECT telegram_user_id FROM anime_arena_players WHERE room_id=? AND player_token=? AND is_alive=1").bind(room.room_id,targetToken));
   if(!target||target.telegram_user_id===userId){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"هدف معتبر نیست.",show_alert:true});return true;}
  }else if(targetToken!=="-"){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"حرکت دفاعی نامعتبر است.",show_alert:true});return true;}
- const inserted=await run(env.DB.prepare("INSERT OR IGNORE INTO anime_arena_actions(room_id,round_no,telegram_user_id,action_code,target_token,request_id) VALUES(?,?,?,?,?,?)")
-  .bind(room.room_id,round,userId,action,action==="guard"?null:targetToken,String(q.id)));
- if(!inserted.meta.changes){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"حرکتت قبلاً قفل شده است.",show_alert:true});return true;}
+ const inserted=await run(env.DB.prepare(
+  "INSERT OR IGNORE INTO anime_arena_actions(room_id,round_no,telegram_user_id,action_code,target_token,request_id) " +
+  "SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM anime_arena_rooms WHERE room_id=? AND status='selecting' AND round_no=? AND expires_at>?)"
+ ).bind(room.room_id,round,userId,action,action==="guard"?null:targetToken,String(q.id),room.room_id,round,dateUtc()));
+ if(!inserted.meta.changes){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"این نوبت بسته شده یا حرکتت قبلاً ثبت شده است.",show_alert:true});return true;}
  await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"حرکت ثبت شد و مخفی می‌ماند."});
  const counts=await first(env.DB.prepare("SELECT (SELECT COUNT(*) FROM anime_arena_players WHERE room_id=? AND is_alive=1) alive,(SELECT COUNT(*) FROM anime_arena_actions WHERE room_id=? AND round_no=?) locked")
   .bind(room.room_id,room.room_id,round));
