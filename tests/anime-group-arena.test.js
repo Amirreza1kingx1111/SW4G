@@ -109,6 +109,14 @@ test("staging schema enforces eight-player rooms, private round actions, and ide
   assert.match(migration,/image_message_id INTEGER/);
 });
 
+test("arena round timeout auto-locks missing actions as guard and rejects stale callbacks", () => {
+  const worker=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  assert.ok(worker.includes('"timeout:"+roomId+":"+room.round_no+":"+player.telegram_user_id'));
+  assert.ok(worker.includes("action_code,target_token,request_id) VALUES(?,?,?,'guard',NULL,?)"));
+  assert.ok(worker.includes("status='resolving' AND expires_at<=?"));
+  assert.ok(worker.includes('room.expires_at<=dateUtc()'));
+});
+
 test("Worker exposes Telegram group-only lobby, join, start, leave, and callback actions", () => {
   const worker=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
   for(const command of ['command==="/arena"','command==="/join"','command==="/startarena"','command==="/leavearena"']) {
