@@ -898,7 +898,7 @@ async function groupCommand(msg,command,env){
  if(command==="/join")return await joinGroupArena(msg,chatId,userId,args,env,en);
  if(command==="/startarena")return await startGroupArena(msg,chatId,userId,args,env,en);
  if(command==="/leavearena")return await leaveGroupArena(msg,chatId,userId,args,env,en);
- if(command==="/help"){await groupReply(chatId,en?"SW4G GROUP ARENA\\n/level · /daily · /profile\\n/summon · /collection · /upgrade\\n/techniques · /learn CODE · /techup CODE · /equip CODE SLOT\\n/clan create NAME · /clan join CODE · /clanwar CODE\\nReply to a player's message with /duel, then /accept CODE and /strike CODE.":"راهنمای آرنای گروهی SW4G\\n/level · /daily · /profile\\n/summon · /collection · /upgrade\\n/techniques · /learn کد · /techup کد · /equip کد خانه\\n/clan create نام · /clan join کد · /clanwar کد\\nروی پیام بازیکن ریپلای کن و /duel بزن؛ سپس /accept کد و /strike کد.",env);return true;}
+ if(command==="/help"){await groupReply(chatId,en?"SW4G GROUP ARENA\\n/arena · /join CODE · /startarena CODE · /leavearena CODE\\n/level · /daily · /profile · /summon\\n/upgrade · /techniques · /learn CODE · /techup CODE · /equip CODE SLOT\\n/clan create NAME · /clan join CODE · /clanwar CODE\\nFor a duel, reply to a player with /duel, then /accept CODE and /strike CODE.":"راهنمای آرنای گروهی SW4G\\n/arena · /join کد · /startarena کد · /leavearena کد\\n/level · /daily · /profile · /summon\\n/upgrade · /techniques · /learn کد · /techup کد · /equip کد خانه\\n/clan create نام · /clan join کد · /clanwar کد\\nبرای دوئل، روی پیام بازیکن /duel بزن؛ سپس /accept کد و /strike کد.",env);return true;}
  if(command==="/clan"){
   await ensure();const action=String(args[0]||"");
   if(action==="create"){
