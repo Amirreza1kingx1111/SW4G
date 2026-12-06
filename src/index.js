@@ -720,7 +720,7 @@ async function resolveArenaRoom(roomId,env) {
 }
 async function createGroupArena(msg,chatId,userId,env,en) {
  const existing=await first(env.DB.prepare("SELECT room_id,arena_code FROM anime_arena_rooms WHERE chat_id=? AND status IN ('lobby','selecting','resolving') LIMIT 1").bind(chatId));
- if(existing){await refreshArenaBoard(existing.room_id,env);return true;}
+ if(existing){const active=await refreshArenaBoard(existing.room_id,env);if(active&&!["expired","cancelled","completed"].includes(active.status))return true;}
  const user=msg.from||{};
  await ensureGameProfile({id:userId,username:user.username||null,firstName:user.first_name||"",lastName:user.last_name||""},env);
  const fighter=await strongestAnimeCombatant(userId,env);
@@ -764,7 +764,7 @@ async function joinGroupArena(msg,chatId,userId,args,env,en) {
 }
 async function startGroupArena(msg,chatId,userId,args,env,en) {
  const room=await arenaRoomByCode(String(args[0]||"").toUpperCase(),chatId,env);
- if(!room||room.status!=="lobby"){await groupReply(chatId,en?"Lobby not found.":"لابی پیدا نشد.",env);return true;}
+ if(!room||room.status!=="lobby"||room.expires_at<=dateUtc()){await groupReply(chatId,en?"Lobby not found or expired.":"لابی پیدا نشد یا منقضی شده است.",env);return true;}
  if(room.host_user_id!==userId){await groupReply(chatId,en?"Only the arena host can start.":"فقط سازندهٔ آرنا می‌تواند بازی را شروع کند.",env);return true;}
  const count=await first(env.DB.prepare("SELECT COUNT(*) total FROM anime_arena_players WHERE room_id=?").bind(room.room_id));
  if(Number(count?.total||0)<2){await groupReply(chatId,en?"At least two players are required.":"برای شروع حداقل دو بازیکن لازم است.",env);return true;}
@@ -811,7 +811,10 @@ async function handleArenaCallback(q,env) {
   .bind(room.room_id,room.room_id,round));
  if(Number(counts?.locked||0)>=Number(counts?.alive||0)){
   const claim=await run(env.DB.prepare("UPDATE anime_arena_rooms SET status='resolving',revision=revision+1,updated_at=? WHERE room_id=? AND status='selecting' AND round_no=?").bind(dateUtc(),room.room_id,round));
-  if(claim.meta.changes)await resolveArenaRoom(room.room_id,env);
+  if(claim.meta.changes){
+   await telegramCall(env.TELEGRAM_BOT_TOKEN,"editMessageText",{chat_id:room.chat_id,message_id:Number(room.message_id),text:"⚡ همهٔ انتخاب‌ها قفل شدند.\n✦ ترتیب سرعت محاسبه می‌شود..."}).catch(()=>{});
+   await resolveArenaRoom(room.room_id,env);
+  }
  }
  await refreshArenaBoard(room.room_id,env);
  return true;
@@ -912,7 +915,7 @@ async function groupCommand(msg,command,env){
  if(command==="/accept")return await acceptAnimeGroupDuel(msg,chatId,userId,args,env,en);
  if(command==="/strike")return await strikeAnimeGroupDuel(msg,chatId,userId,args,env,en);
  if(command==="/battle")return await showAnimeGroupBattle(msg,chatId,userId,args,env,en);
- if(command==="/arena"){if(args[0]){const room=await arenaRoomByCode(String(args[0]).toUpperCase(),chatId,env);if(room){await refreshArenaBoard(room.room_id,env);return true;}}return await createGroupArena(msg,chatId,userId,env,en);}
+ if(command==="/arena"){if(args[0]){const room=await arenaRoomByCode(String(args[0]).toUpperCase(),chatId,env);if(!room){await groupReply(chatId,en?"Arena code not found in this group.":"کد آرنا در این گروه پیدا نشد.",env);return true;}await refreshArenaBoard(room.room_id,env);return true;}return await createGroupArena(msg,chatId,userId,env,en);}
  if(command==="/join")return await joinGroupArena(msg,chatId,userId,args,env,en);
  if(command==="/startarena")return await startGroupArena(msg,chatId,userId,args,env,en);
  if(command==="/leavearena")return await leaveGroupArena(msg,chatId,userId,args,env,en);
