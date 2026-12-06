@@ -1,0 +1,76 @@
+name: Deploy SW4G to the existing Telegram bot
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_backup_restore:
+        description: "Confirm the current staging D1 export was restored into a disposable database and verified."
+        type: choice
+        required: true
+        default: "no"
+        options:
+          - "no"
+          - "yes"
+      confirm_bot_identity:
+        description: "Confirm Telegram getMe verified the existing Cloudflare bot token belongs to @AnimeSW4G_bot."
+        type: choice
+        required: true
+        default: "no"
+        options:
+          - "no"
+          - "yes"
+      confirm_bot_deploy:
+        description: "Confirm migrations and deployment may target ONLY sw4g-bot and sw4g-staging."
+        type: choice
+        required: true
+        default: "no"
+        options:
+          - "no"
+          - "yes"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sw4g-existing-bot-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/cloudflare-staging-integration' && inputs.confirm_backup_restore == 'yes' && inputs.confirm_bot_identity == 'yes' && inputs.confirm_bot_deploy == 'yes'
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: Run source and game validation
+        run: |
+          npm run typecheck
+          npm test
+          npm run verify
+      - name: Seed legacy schema in disposable local D1
+        run: npx wrangler d1 execute sw4g-staging --local --config wrangler.bot.jsonc --file tests/fixtures/legacy-token-ledger.sql
+      - name: Apply migrations to disposable local D1
+        run: npx wrangler d1 migrations apply sw4g-staging --local --config wrangler.bot.jsonc
+      - name: Verify legacy data survives local migrations
+        run: npm run verify:legacy-migration
+      - name: Dry-run the exact existing-bot deployment
+        run: npx wrangler deploy --dry-run --config wrangler.bot.jsonc
+      - name: Apply reviewed migrations to staging D1
+        run: npx wrangler d1 migrations apply sw4g-staging --remote --config wrangler.bot.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Deploy new source to the existing Telegram bot Worker
+        run: npx wrangler deploy --config wrangler.bot.jsonc
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: Verify deployed Worker configuration and D1 health
+        run: |
+          node --input-type=module -e 'const r=await fetch("https://sw4g-bot.akamirreza25.workers.dev/api/telegram/health"); const d=await r.json(); if(!r.ok || d.ok!==true) { console.error(JSON.stringify(d)); process.exit(1); } console.log("SW4G bot Worker and D1 health check passed.");'
