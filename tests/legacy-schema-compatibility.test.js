@@ -19,3 +19,14 @@ test("Worker accepts both the current bot webhook path and the new API route", (
   assert.match(worker, /legacyExpected = appUrl\(env\) \+ "\/telegram\/webhook"/);
   assert.match(worker, /matches_expected_url:webhookInfo\.url===expected \|\| webhookInfo\.url===legacyExpected/);
 });
+
+test("bot deployment config targets the existing bot and staging D1 only", () => {
+  const config = JSON.parse(readFileSync(new URL("../wrangler.bot.jsonc", import.meta.url), "utf8"));
+  assert.equal(config.name, "sw4g-bot");
+  assert.equal(config.main, "src/index.js");
+  assert.equal(config.d1_databases[0].database_name, "sw4g-staging");
+  assert.equal(config.d1_databases[0].database_id, "e7782f8b-fd69-42b3-adc5-dd555a89c50f");
+  assert.equal(config.vars.APP_URL, "https://sw4g-bot.akamirreza25.workers.dev");
+  assert.ok(config.assets.run_worker_first.includes("/telegram/*"));
+  assert.deepEqual(config.triggers.crons, ["* * * * *"]);
+});
