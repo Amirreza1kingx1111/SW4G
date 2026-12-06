@@ -705,6 +705,15 @@ async function refreshArenaBoard(roomId,env) {
  await run(env.DB.prepare("UPDATE anime_arena_rooms SET message_id=?,updated_at=? WHERE room_id=?").bind(Number(sent.message_id),dateUtc(),roomId));
  return {...room,message_id:Number(sent.message_id)};
 }
+async function sweepExpiredArenaRooms(env) {
+ const due=await rows(env.DB.prepare(
+  "SELECT room_id FROM anime_arena_rooms WHERE status IN ('lobby','selecting') AND expires_at<=? ORDER BY expires_at LIMIT 50"
+ ).bind(dateUtc()));
+ for(const item of due){
+  try{await refreshArenaBoard(item.room_id,env);}catch{}
+ }
+}
+
 async function resolveArenaRoom(roomId,env) {
  const room=await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE room_id=? AND status='resolving'").bind(roomId));
  if(!room)return false;
@@ -1416,5 +1425,8 @@ export default {
       if (e.message === "invalid_json") return fail("invalid_json",400);
       return fail("internal_error",500);
     }
+  },
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(sweepExpiredArenaRooms(env));
   }
 };
