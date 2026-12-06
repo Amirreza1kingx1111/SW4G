@@ -13,6 +13,8 @@ CREATE TABLE IF NOT EXISTS anime_arena_rooms (
   revision INTEGER NOT NULL DEFAULT 0 CHECK(revision>=0),
   round_seed INTEGER NOT NULL DEFAULT 1,
   message_id INTEGER,
+  image_message_id INTEGER,
+  current_art_url TEXT,
   winner_user_id TEXT REFERENCES game_profiles(telegram_user_id) ON DELETE RESTRICT,
   expires_at TEXT NOT NULL,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
