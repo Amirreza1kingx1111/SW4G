@@ -1,7 +1,7 @@
 # SW4G Staging Release Gates
 
-**Last checked:** 2026-12-04  
-**Working branch:** `cloudflare-staging-integration`  
+**Last checked:** 2026-12-06  
+**Working branch:** `fix/legacy-token-ledger-compat`  
 **Primary review PR:** [#2](https://github.com/Amirreza1kingx1111/SW4G/pull/2) (Draft, unmerged)
 
 ## Verified Cloudflare state
@@ -9,17 +9,18 @@
 ### Account and Workers
 
 - Connected Cloudflare account: `253c4707779f11f60ae6f71160c116fc`.
-- Workers inventory lists only production script `sw4g`; `sw4g-staging` is not deployed.
-- Production `sw4g` has static assets, no Worker modules, and no bindings. Its settings endpoint reports an empty bindings array.
-- Production Worker logs are enabled; traces are disabled.
-- The staging Wrangler configuration is not proof of a deployed staging Worker.
+- Workers inventory contains `sw4g` (static site) and `sw4g-bot` (the live Telegram bot Worker). The repository's `sw4g-staging` Worker is not deployed.
+- `sw4g` has no Worker modules or bindings. `sw4g-bot` has a D1 binding named `DB` to `sw4g-staging`, plus `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` secret bindings.
+- The live `sw4g-bot` source is still the minimal `0.1.1` handler: `/start`, `/help`, `/profile`, and `/daily`; `/summon` explicitly reports that the character collection is not enabled. It does not contain the new Arena/RPG implementation.
+- `sw4g-bot` currently has no `APP_URL` variable or cron trigger configured. Its webhook route in the live script is `/telegram/webhook`.
+- Do not infer the Telegram username from the presence of a token secret. The bot identity and current webhook URL still require a secure Bot API `getMe` / `getWebhookInfo` check.
 
 ### D1 databases
 
 - Staging database: `sw4g-staging`, ID `e7782f8b-fd69-42b3-adc5-dd555a89c50f`.
 - Production database: `sw4g-production`, ID `a4d35ae9-8b74-4f3e-8536-9d31ab7f3141`.
 - The D1 list endpoint reports `num_tables: 0`, but this deprecated field is inaccurate and must not be used as the schema source of truth.
-- Read-only SQL against staging succeeds and confirms nine existing application tables from migrations 0001 and 0002: `products`, `orders`, `support_tickets`, `ticket_messages`, `daily_claims`, `telegram_updates`, `order_events`, `admin_audit_logs`, and `product_price_history`, plus `_cf_KV`, `sqlite_sequence`, indexes, and the price-history trigger.
+- Read-only SQL against staging confirms the nine expected store/operations tables plus five legacy game tables: `players`, `token_ledger`, `characters`, `player_characters`, and `gacha_pulls`. The legacy `token_ledger` uses `entry_id`, `telegram_id`, `delta`, and `reason`, which conflicts with the newer game-economy ledger schema if both use the same table name.
 - Staging does not have a `d1_migrations` table. Existing schema is present, but Wrangler's migration ledger is missing.
 - Sampled staging business tables (`products`, `orders`, `daily_claims`, `telegram_updates`, and `support_tickets`) currently contain zero rows.
 - Read-only SQL against production confirms that its only table is `_cf_KV`; no application tables or migration ledger are present.
@@ -27,9 +28,9 @@
 
 ### Migration policy
 
-Migration `0003_game_economy.sql` has been added to the repository and successfully applied to a disposable local D1 database by CI. It has **not** been applied to remote staging or production.
+Migration `0003_game_economy.sql` has been changed on the compatibility branch to use `game_token_ledger`, preserving the legacy `token_ledger` table for the currently deployed bot. It has **not** been applied to remote staging or production. The staging D1 migration ledger is still missing.
 
-Do not apply remote migrations, create replacement databases, delete or rename databases, or deploy Workers until the existing staging schema and missing migration ledger have a reviewed, non-destructive baseline plan and a restorable backup.
+Do not apply remote migrations, create replacement databases, delete or rename databases, or deploy Workers until the existing staging schema and missing migration ledger have a reviewed, non-destructive baseline plan and a restorable backup that has been tested by restoring it to a disposable database. The legacy webhook route is now accepted by the new source, but this compatibility change is not deployed.
 
 ## GitHub and CI state
 
