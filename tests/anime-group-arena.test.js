@@ -109,6 +109,14 @@ test("staging schema enforces eight-player rooms, private round actions, and ide
   assert.match(migration,/image_message_id INTEGER/);
 });
 
+test("staging Worker schedules expiry sweeps without changing production config", () => {
+  const worker=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  const config=readFileSync(new URL("../wrangler.staging.jsonc",import.meta.url),"utf8");
+  assert.ok(worker.includes("async scheduled(_controller, env, ctx)"));
+  assert.ok(worker.includes("sweepExpiredArenaRooms(env)"));
+  assert.match(config,/"crons"\\s*:\\s*\\["\\* \\* \\* \\* \\*"\\]/);
+});
+
 test("arena round timeout auto-locks missing actions as guard and rejects stale callbacks", () => {
   const worker=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
   assert.ok(worker.includes('"timeout:"+roomId+":"+room.round_no+":"+player.telegram_user_id'));
