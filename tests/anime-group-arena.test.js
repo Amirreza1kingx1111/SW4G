@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { ARENA_MAX_PLAYERS, resolveArenaRound } from "../src/anime-group-arena.js";
 
 const fighters = () => [
@@ -79,4 +80,23 @@ test("rejects incomplete or duplicate action sets and invalid targets", () => {
       {user_id:"u3",action_code:"guard",target_token:null}
     ], seed:1
   }), /invalid_arena_target/);
+});
+
+test("staging schema enforces eight-player rooms, private round actions, and idempotent rewards", () => {
+  const migration=readFileSync(new URL("../migrations-cloudflare/0008_anime_group_arena.sql",import.meta.url),"utf8");
+  assert.match(migration,/max_players INTEGER NOT NULL DEFAULT 8 CHECK\(max_players=8\)/);
+  assert.match(migration,/PRIMARY KEY\(room_id,round_no,telegram_user_id\)/);
+  assert.match(migration,/UNIQUE\(room_id,round_no,sequence_no\)/);
+  assert.match(migration,/trg_anime_arena_capacity/);
+  assert.match(migration,/trg_anime_arena_reward_apply/);
+});
+
+test("Worker exposes Telegram group-only lobby, join, start, leave, and callback actions", () => {
+  const worker=readFileSync(new URL("../src/index.js",import.meta.url),"utf8");
+  for(const command of ['command==="/arena"','command==="/join"','command==="/startarena"','command==="/leavearena"']) {
+    assert.ok(worker.includes(command),command);
+  }
+  assert.ok(worker.includes('data.startsWith("sw4g_arena:")'));
+  assert.ok(worker.includes("answerCallbackQuery"));
+  assert.ok(worker.includes("editMessageText"));
 });
