@@ -586,12 +586,13 @@ function arenaToken() { return crypto.randomUUID().replace(/-/g,"").slice(0,10);
 function arenaSeed() { return secureRandomInt(0x7fffffff); }
 async function arenaPlayers(roomId,env) {
  return await rows(env.DB.prepare(
-  "SELECT p.*,COALESCE(g.display_name,'') display_name FROM anime_arena_players p JOIN game_profiles g ON g.telegram_user_id=p.telegram_user_id WHERE p.room_id=? ORDER BY p.joined_at,p.telegram_user_id"
+  "SELECT p.*,COALESCE(g.display_name,'') display_name,c.art_asset_url FROM anime_arena_players p JOIN game_profiles g ON g.telegram_user_id=p.telegram_user_id JOIN anime_character_catalog c ON c.character_id=p.character_id WHERE p.room_id=? ORDER BY p.joined_at,p.telegram_user_id"
  ).bind(roomId));
 }
 async function arenaRoomByCode(code,chatId,env) {
  return await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE arena_code=? AND chat_id=? LIMIT 1").bind(code,chatId));
 }
+function safeArenaImageUrl(value) { try { const url=new URL(String(value||'')); return url.protocol==='https:'&&url.href.length<=1000?url.href:''; } catch { return ''; } }
 function arenaHealthBar(hp,maxHp) {
  const total=10,filled=Math.max(0,Math.min(total,Math.round(Number(hp)*total/Math.max(1,Number(maxHp)))));
  return "█".repeat(filled)+"░".repeat(total-filled);
@@ -613,7 +614,7 @@ function arenaBoardText(room,players,locked,recentEvents=[]) {
  const title=room.status==="lobby"?"⚔️ SW4G GROUP ARENA · LOBBY":
   room.status==="selecting"?"⚡ SW4G ARENA · ROUND "+room.round_no:
   room.status==="resolving"?"✦ SW4G ARENA · RESOLVING":
-  room.status==="completed"?"🏆 SW4G ARENA · FINISHED":"⚔️ SW4G ARENA";
+  room.status==="completed"?"🏆 SW4G ARENA · FINISHED":room.status==="cancelled"?"⛔ SW4G ARENA · CANCELLED":room.status==="expired"?"⌛ SW4G ARENA · EXPIRED":"⚔️ SW4G ARENA";
  const lines=[title,"━━━━━━━━━━━━━━━━━━"];
  if(room.status==="lobby"){
   lines.push("بازیکنان: "+players.length+" / 8","برای ورود: /join "+room.arena_code,"شروع توسط سازنده: /startarena "+room.arena_code,"کد آرنا: "+room.arena_code);
@@ -659,11 +660,28 @@ async function refreshArenaBoard(roomId,env) {
  ).bind(roomId,room.status==="selecting"?Number(room.round_no)-1:Number(room.round_no))):[];
  const text=arenaBoardText(room,players,actions.length,recent);
  const markup=room.status==="selecting"?arenaKeyboard(room,players):{inline_keyboard:[]};
+ const visualActor=recent.length?players.find(p=>p.telegram_user_id===recent[recent.length-1].actor_user_id):null;
+ const visualPlayer=visualActor||players.find(p=>safeArenaImageUrl(p.art_asset_url));
+ const imageUrl=safeArenaImageUrl(visualPlayer?.art_asset_url);
+ if(imageUrl&&(!room.current_art_url||room.current_art_url!==imageUrl)){
+  if(room.image_message_id){
+   try{
+    await telegramCall(env.TELEGRAM_BOT_TOKEN,"editMessageMedia",{chat_id:room.chat_id,message_id:Number(room.image_message_id),media:{type:"photo",media:imageUrl,caption:"⚡ SW4G ARENA · "+(room.status==="selecting"?"ROUND "+room.round_no:room.status.toUpperCase())}});
+    await run(env.DB.prepare("UPDATE anime_arena_rooms SET current_art_url=?,updated_at=? WHERE room_id=?").bind(imageUrl,dateUtc(),roomId));
+   }catch{}
+  }else{
+   try{
+    const photo=await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendPhoto",{chat_id:room.chat_id,photo:imageUrl,caption:"⚔️ SW4G GROUP ARENA · "+room.arena_code});
+    await run(env.DB.prepare("UPDATE anime_arena_rooms SET image_message_id=?,current_art_url=?,updated_at=? WHERE room_id=?").bind(Number(photo.message_id),imageUrl,dateUtc(),roomId));
+    room.image_message_id=Number(photo.message_id);room.current_art_url=imageUrl;
+   }catch{}
+  }
+ }
  if(room.message_id){
   try{
    await telegramCall(env.TELEGRAM_BOT_TOKEN,"editMessageText",{chat_id:room.chat_id,message_id:Number(room.message_id),text,reply_markup:markup});
-   return room;
   }catch{}
+  return room;
  }
  const sent=await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:room.chat_id,text,reply_markup:markup});
  await run(env.DB.prepare("UPDATE anime_arena_rooms SET message_id=?,updated_at=? WHERE room_id=?").bind(Number(sent.message_id),dateUtc(),roomId));
