@@ -1,4 +1,5 @@
 import { calculateCombatStats, getPlayerProgress, resolveCombatTurn } from "./anime-combat.js";
+import { resolveArenaRound } from "./anime-group-arena.js";
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const encoder = new TextEncoder();
@@ -580,9 +581,287 @@ async function showAnimeGroupBattle(msg,chatId,userId,args,env,en){
  const state={waiting:en?"WAITING":"در انتظار",active:en?"ACTIVE":"در حال نبرد",completed:en?"COMPLETED":"پایان‌یافته",expired:en?"EXPIRED":"منقضی",declined:en?"DECLINED":"ردشده"}[b.status]||b.status;
  await groupReply(chatId,"⚔️ "+state+" · "+b.battle_code+"\n"+b.ca_fa+" "+b.challenger_hp+"/"+b.challenger_max_hp+"\n"+b.cb_fa+" "+b.opponent_hp+"/"+b.opponent_max_hp+(b.status==="waiting"?"\n/accept "+b.battle_code:"")+(b.status==="active"?"\n/strike "+b.battle_code:"")+(b.winner_user_id?"\n"+(en?"Winner ID: ":"شناسه برنده: ")+b.winner_user_id:""),env);return true;
 }
+
+function arenaToken() { return crypto.randomUUID().replace(/-/g,"").slice(0,10); }
+function arenaSeed() { return secureRandomInt(0x7fffffff); }
+async function arenaPlayers(roomId,env) {
+ return await rows(env.DB.prepare(
+  "SELECT p.*,COALESCE(g.display_name,'') display_name,c.art_asset_url FROM anime_arena_players p JOIN game_profiles g ON g.telegram_user_id=p.telegram_user_id JOIN anime_character_catalog c ON c.character_id=p.character_id WHERE p.room_id=? ORDER BY p.joined_at,p.telegram_user_id"
+ ).bind(roomId));
+}
+async function arenaRoomByCode(code,chatId,env) {
+ return await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE arena_code=? AND chat_id=? LIMIT 1").bind(code,chatId));
+}
+function safeArenaImageUrl(value) { try { const url=new URL(String(value||'')); return url.protocol==='https:'&&url.href.length<=1000?url.href:''; } catch { return ''; } }
+function arenaHealthBar(hp,maxHp) {
+ const total=10,filled=Math.max(0,Math.min(total,Math.round(Number(hp)*total/Math.max(1,Number(maxHp)))));
+ return "█".repeat(filled)+"░".repeat(total-filled);
+}
+function arenaKeyboard(room,players) {
+ const living=players.filter(p=>Number(p.is_alive)===1);
+ const rows=[];
+ for(const target of living){
+  const buttons=[];
+  for(const action of ["attack","special"]){
+   buttons.push({text:(action==="attack"?"⚔️ ":"✦ ")+String(target.display_name||target.character_name||"بازیکن").slice(0,16),callback_data:"sw4g_arena:"+room.arena_code+":"+room.round_no+":"+action+":"+target.player_token});
+  }
+  rows.push(buttons);
+ }
+ rows.push([{text:"🛡 دفاع و بازیابی انرژی",callback_data:"sw4g_arena:"+room.arena_code+":"+room.round_no+":guard:-"}]);
+ return {inline_keyboard:rows};
+}
+function arenaBoardText(room,players,locked,recentEvents=[]) {
+ const title=room.status==="lobby"?"⚔️ SW4G GROUP ARENA · LOBBY":
+  room.status==="selecting"?"⚡ SW4G ARENA · ROUND "+room.round_no:
+  room.status==="resolving"?"✦ SW4G ARENA · RESOLVING":
+  room.status==="completed"?"🏆 SW4G ARENA · FINISHED":room.status==="cancelled"?"⛔ SW4G ARENA · CANCELLED":room.status==="expired"?"⌛ SW4G ARENA · EXPIRED":"⚔️ SW4G ARENA";
+ const lines=[title,"━━━━━━━━━━━━━━━━━━"];
+ if(room.status==="lobby"){
+  lines.push("بازیکنان: "+players.length+" / 8","برای ورود: /join "+room.arena_code,"شروع توسط سازنده: /startarena "+room.arena_code,"کد آرنا: "+room.arena_code);
+ } else {
+  lines.push("بازیکنان زنده: "+players.filter(p=>Number(p.is_alive)===1).length+" / "+players.length);
+  if(room.status==="selecting") lines.push("انتخاب‌های قفل‌شده: "+locked+" / "+players.filter(p=>Number(p.is_alive)===1).length);
+  for(const p of players){
+   const name=String(p.display_name||p.character_name||p.telegram_user_id).slice(0,22);
+   const state=Number(p.is_alive)===1?"":" · حذف‌شده";
+   lines.push((Number(p.is_alive)===1?"🟢 ":"⚫ ")+name+" | "+p.character_name+" ["+p.tier_code.toUpperCase()+"]"+state);
+   lines.push(arenaHealthBar(p.hp,p.max_hp)+" "+p.hp+"/"+p.max_hp+" HP · "+p.energy+" EN");
+  }
+  if(recentEvents.length){
+   lines.push("━━━━━━━━━━━━━━━━━━","📜 گزارش راند قبل");
+   for(const e of recentEvents.slice(-8)){
+    const actor=String(e.actor_name||e.actor_user_id).slice(0,18);
+    const target=e.target_name?String(e.target_name).slice(0,18):"";
+    if(e.action_code==="guard") lines.push("🛡 "+actor+" حالت دفاع گرفت");
+    else if(e.text_code==="target_evaded") lines.push("💨 حرکت "+actor+" به هدف نرسید");
+    else lines.push((e.action_code==="special"?"✦ ":"⚔️ ")+actor+(target?" → "+target:"")+" · "+e.damage+" آسیب"+(e.critical?" · CRIT":"")+(e.text_code==="knockout"?" · K.O.":""));
+   }
+  }
+  if(room.status==="selecting") lines.push("━━━━━━━━━━━━━━━━━━","حرکتت را با دکمه‌ها انتخاب کن؛ انتخاب‌ها تا پایان راند مخفی می‌مانند.");
+  if(room.status==="completed") lines.push("━━━━━━━━━━━━━━━━━━","برنده: "+(players.find(p=>p.telegram_user_id===room.winner_user_id)?.display_name||"بدون برنده"));
+ }
+ return lines.join("\n").slice(0,3900);
+}
+async function refreshArenaBoard(roomId,env) {
+ let room=await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE room_id=?").bind(roomId));
+ if(!room)return null;
+ if(room.status==="lobby"&&room.expires_at<=dateUtc()){
+  await run(env.DB.prepare("UPDATE anime_arena_rooms SET status='expired',revision=revision+1,updated_at=? WHERE room_id=? AND status='lobby'").bind(dateUtc(),roomId));
+  room=await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE room_id=?").bind(roomId));
+ }
+ if(room.status==="selecting"&&room.expires_at<=dateUtc()){
+  const living=await rows(env.DB.prepare("SELECT telegram_user_id FROM anime_arena_players WHERE room_id=? AND is_alive=1").bind(roomId));
+  const locked=await rows(env.DB.prepare("SELECT telegram_user_id FROM anime_arena_actions WHERE room_id=? AND round_no=?").bind(roomId,room.round_no));
+  const lockedIds=new Set(locked.map(row=>String(row.telegram_user_id)));
+  const timeoutBatch=living.filter(player=>!lockedIds.has(String(player.telegram_user_id))).map(player=>
+   env.DB.prepare("INSERT OR IGNORE INTO anime_arena_actions(room_id,round_no,telegram_user_id,action_code,target_token,request_id) VALUES(?,?,?,'guard',NULL,?)")
+    .bind(roomId,room.round_no,player.telegram_user_id,"timeout:"+roomId+":"+room.round_no+":"+player.telegram_user_id)
+  );
+  timeoutBatch.push(env.DB.prepare(
+   "UPDATE anime_arena_rooms SET status='resolving',revision=revision+1,updated_at=? " +
+   "WHERE room_id=? AND status='selecting' AND expires_at<=? " +
+   "AND (SELECT COUNT(*) FROM anime_arena_actions WHERE room_id=? AND round_no=anime_arena_rooms.round_no) >= " +
+   "(SELECT COUNT(*) FROM anime_arena_players WHERE room_id=anime_arena_rooms.room_id AND is_alive=1)"
+  ).bind(dateUtc(),roomId,dateUtc(),roomId));
+  const timeoutResults=await env.DB.batch(timeoutBatch);
+  if(timeoutResults[timeoutResults.length-1]?.meta?.changes) await resolveArenaRoom(roomId,env);
+  room=await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE room_id=?").bind(roomId));
+ }
+ if(room.status==="resolving"){
+  await resolveArenaRoom(roomId,env);
+  room=await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE room_id=?").bind(roomId));
+ }
+ const players=await arenaPlayers(roomId,env);
+ const actions=room.status==="selecting"?await rows(env.DB.prepare("SELECT telegram_user_id FROM anime_arena_actions WHERE room_id=? AND round_no=?").bind(roomId,room.round_no)):[];
+ const recent=room.round_no>0?await rows(env.DB.prepare(
+  "SELECT e.*,a.display_name actor_name,t.display_name target_name FROM anime_arena_events e JOIN game_profiles a ON a.telegram_user_id=e.actor_user_id LEFT JOIN game_profiles t ON t.telegram_user_id=e.target_user_id WHERE e.room_id=? AND e.round_no=? ORDER BY e.sequence_no"
+ ).bind(roomId,room.status==="selecting"?Number(room.round_no)-1:Number(room.round_no))):[];
+ const text=arenaBoardText(room,players,actions.length,recent);
+ const markup=room.status==="selecting"?arenaKeyboard(room,players):{inline_keyboard:[]};
+ const visualActor=recent.length?players.find(p=>p.telegram_user_id===recent[recent.length-1].actor_user_id):null;
+ const visualPlayer=safeArenaImageUrl(visualActor?.art_asset_url)?visualActor:players.find(p=>safeArenaImageUrl(p.art_asset_url));
+ const imageUrl=safeArenaImageUrl(visualPlayer?.art_asset_url);
+ if(imageUrl&&(!room.current_art_url||room.current_art_url!==imageUrl)){
+  if(room.image_message_id){
+   try{
+    await telegramCall(env.TELEGRAM_BOT_TOKEN,"editMessageMedia",{chat_id:room.chat_id,message_id:Number(room.image_message_id),media:{type:"photo",media:imageUrl,caption:"⚡ SW4G ARENA · "+(room.status==="selecting"?"ROUND "+room.round_no:room.status.toUpperCase())}});
+    await run(env.DB.prepare("UPDATE anime_arena_rooms SET current_art_url=?,updated_at=? WHERE room_id=?").bind(imageUrl,dateUtc(),roomId));
+   }catch{}
+  }else{
+   try{
+    const photo=await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendPhoto",{chat_id:room.chat_id,photo:imageUrl,caption:"⚔️ SW4G GROUP ARENA · "+room.arena_code});
+    await run(env.DB.prepare("UPDATE anime_arena_rooms SET image_message_id=?,current_art_url=?,updated_at=? WHERE room_id=?").bind(Number(photo.message_id),imageUrl,dateUtc(),roomId));
+    room.image_message_id=Number(photo.message_id);room.current_art_url=imageUrl;
+   }catch{}
+  }
+ }
+ if(room.message_id){
+  try{
+   await telegramCall(env.TELEGRAM_BOT_TOKEN,"editMessageText",{chat_id:room.chat_id,message_id:Number(room.message_id),text,reply_markup:markup});
+  }catch{}
+  return room;
+ }
+ const sent=await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:room.chat_id,text,reply_markup:markup});
+ await run(env.DB.prepare("UPDATE anime_arena_rooms SET message_id=?,updated_at=? WHERE room_id=?").bind(Number(sent.message_id),dateUtc(),roomId));
+ return {...room,message_id:Number(sent.message_id)};
+}
+async function sweepExpiredArenaRooms(env) {
+ const due=await rows(env.DB.prepare(
+  "SELECT room_id FROM anime_arena_rooms WHERE status IN ('lobby','selecting') AND expires_at<=? ORDER BY expires_at LIMIT 50"
+ ).bind(dateUtc()));
+ for(const item of due){
+  try{await refreshArenaBoard(item.room_id,env);}catch{}
+ }
+}
+
+async function resolveArenaRoom(roomId,env) {
+ const room=await first(env.DB.prepare("SELECT * FROM anime_arena_rooms WHERE room_id=? AND status='resolving'").bind(roomId));
+ if(!room)return false;
+ const players=await arenaPlayers(roomId,env);
+ const actions=await rows(env.DB.prepare("SELECT telegram_user_id user_id,action_code,target_token FROM anime_arena_actions WHERE room_id=? AND round_no=? ORDER BY telegram_user_id").bind(roomId,room.round_no));
+ if(actions.length!==players.filter(p=>Number(p.is_alive)===1).length)return false;
+ const result=resolveArenaRound({
+  players:players.map(p=>({user_id:p.telegram_user_id,token:p.player_token,hp:Number(p.hp),max_hp:Number(p.max_hp),power:Number(p.power),speed:Number(p.speed),energy:Number(p.energy),alive:Number(p.is_alive)})),
+  actions,
+  seed:Number(room.round_seed)
+ });
+ const statements=[];
+ for(const p of result.players){
+  statements.push(env.DB.prepare("UPDATE anime_arena_players SET hp=?,energy=?,is_alive=? WHERE room_id=? AND telegram_user_id=?").bind(p.hp,p.energy,p.alive,roomId,p.user_id));
+ }
+ for(const e of result.events){
+  statements.push(env.DB.prepare("INSERT OR IGNORE INTO anime_arena_events(event_id,room_id,round_no,sequence_no,actor_user_id,target_user_id,action_code,damage,critical,target_hp_after,text_code) VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+   .bind(crypto.randomUUID(),roomId,room.round_no,e.sequence,e.actor_user_id,e.target_user_id,e.action_code,e.damage,e.critical?1:0,e.target_hp_after,e.text_code));
+ }
+ if(result.completed){
+  statements.push(env.DB.prepare("INSERT OR IGNORE INTO anime_arena_rewards(room_id,telegram_user_id,xp_delta) SELECT room_id,telegram_user_id,CASE WHEN ? IS NOT NULL AND telegram_user_id=? THEN 60 ELSE 30 END FROM anime_arena_players WHERE room_id=?")
+   .bind(result.winner_user_id,result.winner_user_id,roomId));
+  statements.push(env.DB.prepare("UPDATE anime_arena_rooms SET status='completed',winner_user_id=?,revision=revision+1,updated_at=? WHERE room_id=? AND status='resolving' AND round_no=?")
+   .bind(result.winner_user_id,dateUtc(),roomId,room.round_no));
+ }else{
+  statements.push(env.DB.prepare("UPDATE anime_arena_rooms SET status='selecting',round_no=round_no+1,round_seed=?,revision=revision+1,expires_at=?,updated_at=? WHERE room_id=? AND status='resolving' AND round_no=?")
+   .bind(arenaSeed(),new Date(Date.now()+90000).toISOString(),dateUtc(),roomId,room.round_no));
+ }
+ await env.DB.batch(statements);
+ return true;
+}
+async function createGroupArena(msg,chatId,userId,env,en) {
+ const existing=await first(env.DB.prepare("SELECT room_id,arena_code FROM anime_arena_rooms WHERE chat_id=? AND status IN ('lobby','selecting','resolving') LIMIT 1").bind(chatId));
+ if(existing){const active=await refreshArenaBoard(existing.room_id,env);if(active&&!["expired","cancelled","completed"].includes(active.status))return true;}
+ const user=msg.from||{};
+ await ensureGameProfile({id:userId,username:user.username||null,firstName:user.first_name||"",lastName:user.last_name||""},env);
+ const fighter=await strongestAnimeCombatant(userId,env);
+ if(!fighter){await groupReply(chatId,en?"Use /summon first to get your fighter.":"اول با دستور /summon یک کاراکتر دریافت کن.",env);return true;}
+ const roomId=crypto.randomUUID(),code=crypto.randomUUID().replace(/-/g,"").slice(0,8).toUpperCase();
+ const expires=new Date(Date.now()+600000).toISOString(),playerToken=arenaToken();
+ const speed=Math.min(1000,100+fighter.progress.level*2+Math.floor(fighter.stats.power/10));
+ try{
+  await env.DB.batch([
+   env.DB.prepare("INSERT INTO anime_arena_rooms(room_id,arena_code,chat_id,host_user_id,mode,status,max_players,round_seed,expires_at) VALUES(?,?,?,?,'free_for_all','lobby',8,?,?)").bind(roomId,code,chatId,userId,arenaSeed(),expires),
+   env.DB.prepare("INSERT INTO anime_arena_players(room_id,telegram_user_id,player_token,character_id,character_name,tier_code,hp,max_hp,power,speed,energy,is_alive) VALUES(?,?,?,?,?,?,?,?,?,?,60,1)")
+    .bind(roomId,userId,playerToken,fighter.character.character_id,fighter.character.character_name_fa,fighter.character.tier_code,fighter.stats.max_hp,fighter.stats.max_hp,fighter.stats.power,speed)
+  ]);
+ }catch{
+  const raced=await first(env.DB.prepare("SELECT room_id FROM anime_arena_rooms WHERE chat_id=? AND status IN ('lobby','selecting','resolving') LIMIT 1").bind(chatId));
+  if(raced)await refreshArenaBoard(raced.room_id,env);
+  else await groupReply(chatId,en?"Arena could not be created.":"ساخت آرنا انجام نشد؛ دوباره تلاش کن.",env);
+  return true;
+ }
+ await refreshArenaBoard(roomId,env);
+ return true;
+}
+async function joinGroupArena(msg,chatId,userId,args,env,en) {
+ const code=String(args[0]||"").toUpperCase(),room=await arenaRoomByCode(code,chatId,env);
+ if(!room||room.status!=="lobby"||room.expires_at<=dateUtc()){await groupReply(chatId,en?"Lobby not found or no longer joinable.":"لابی پیدا نشد یا مهلت ورود تمام شده است.",env);return true;}
+ const user=msg.from||{};
+ await ensureGameProfile({id:userId,username:user.username||null,firstName:user.first_name||"",lastName:user.last_name||""},env);
+ const fighter=await strongestAnimeCombatant(userId,env);
+ if(!fighter){await groupReply(chatId,en?"Get a character first with /summon.":"اول با /summon کاراکتر بگیر.",env);return true;}
+ const playerToken=arenaToken(),speed=Math.min(1000,100+fighter.progress.level*2+Math.floor(fighter.stats.power/10));
+ try{
+  const inserted=await run(env.DB.prepare(
+   "INSERT INTO anime_arena_players(room_id,telegram_user_id,player_token,character_id,character_name,tier_code,hp,max_hp,power,speed,energy,is_alive) SELECT ?,?,?,?,?,?,?,?,?,?,60,1 WHERE EXISTS(SELECT 1 FROM anime_arena_rooms WHERE room_id=? AND status='lobby' AND expires_at>?) AND (SELECT COUNT(*) FROM anime_arena_players WHERE room_id=?)<8"
+  ).bind(room.room_id,userId,playerToken,fighter.character.character_id,fighter.character.character_name_fa,fighter.character.tier_code,fighter.stats.max_hp,fighter.stats.max_hp,fighter.stats.power,speed,room.room_id,dateUtc(),room.room_id));
+  if(!inserted.meta.changes){await groupReply(chatId,en?"Lobby is full or has started.":"ظرفیت لابی پر شده یا نبرد شروع شده است.",env);return true;}
+ }catch{
+  await groupReply(chatId,en?"You are already in this lobby or it is full.":"قبلاً وارد این آرنا شده‌ای یا ظرفیت آن تکمیل است.",env);return true;
+ }
+ await refreshArenaBoard(room.room_id,env);
+ return true;
+}
+async function startGroupArena(msg,chatId,userId,args,env,en) {
+ const room=await arenaRoomByCode(String(args[0]||"").toUpperCase(),chatId,env);
+ if(!room||room.status!=="lobby"||room.expires_at<=dateUtc()){await groupReply(chatId,en?"Lobby not found or expired.":"لابی پیدا نشد یا منقضی شده است.",env);return true;}
+ if(room.host_user_id!==userId){await groupReply(chatId,en?"Only the arena host can start.":"فقط سازندهٔ آرنا می‌تواند بازی را شروع کند.",env);return true;}
+ const count=await first(env.DB.prepare("SELECT COUNT(*) total FROM anime_arena_players WHERE room_id=?").bind(room.room_id));
+ if(Number(count?.total||0)<2){await groupReply(chatId,en?"At least two players are required.":"برای شروع حداقل دو بازیکن لازم است.",env);return true;}
+ const started=await run(env.DB.prepare("UPDATE anime_arena_rooms SET status='selecting',round_no=1,round_seed=?,revision=revision+1,expires_at=?,updated_at=? WHERE room_id=? AND status='lobby' AND host_user_id=?")
+  .bind(arenaSeed(),new Date(Date.now()+90000).toISOString(),dateUtc(),room.room_id,userId));
+ if(!started.meta.changes){await groupReply(chatId,en?"Arena has already started.":"آرنا قبلاً شروع شده است.",env);return true;}
+ await refreshArenaBoard(room.room_id,env);
+ return true;
+}
+async function leaveGroupArena(msg,chatId,userId,args,env,en) {
+ const room=await arenaRoomByCode(String(args[0]||"").toUpperCase(),chatId,env);
+ if(!room||room.status!=="lobby"){await groupReply(chatId,en?"You can only leave an open lobby.":"فقط از لابیِ شروع‌نشده می‌توان خارج شد.",env);return true;}
+ const player=await first(env.DB.prepare("SELECT telegram_user_id FROM anime_arena_players WHERE room_id=? AND telegram_user_id=?").bind(room.room_id,userId));
+ if(!player){await groupReply(chatId,en?"You are not in this lobby.":"عضو این لابی نیستی.",env);return true;}
+ if(room.host_user_id===userId){
+  await run(env.DB.prepare("UPDATE anime_arena_rooms SET status='cancelled',revision=revision+1,updated_at=? WHERE room_id=? AND status='lobby'").bind(dateUtc(),room.room_id));
+ }else{
+  await run(env.DB.prepare("DELETE FROM anime_arena_players WHERE room_id=? AND telegram_user_id=?").bind(room.room_id,userId));
+ }
+ await refreshArenaBoard(room.room_id,env);
+ return true;
+}
+async function handleArenaCallback(q,env) {
+ const data=String(q.data||"");
+ const match=data.match(/^sw4g_arena:([A-Z0-9]{8}):(\d{1,4}):(attack|special|guard):([A-Za-z0-9_-]{8,16}|-)$/);
+ if(!match){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"دکمه معتبر نیست.",show_alert:true});return true;}
+ const [,code,roundText,action,targetToken]=match;
+ const chatId=String(q.message.chat.id),userId=String(q.from?.id||""),round=Number(roundText);
+ let room=await arenaRoomByCode(code,chatId,env);
+ if(room?.status==="selecting"&&room.expires_at<=dateUtc()){
+  await refreshArenaBoard(room.room_id,env);
+  room=await arenaRoomByCode(code,chatId,env);
+ }
+ if(!room||room.status!=="selecting"||room.expires_at<=dateUtc()||Number(room.round_no)!==round||Number(room.message_id)!==Number(q.message.message_id)){
+  await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"این نوبت دیگر فعال نیست.",show_alert:true});return true;
+ }
+ const player=await first(env.DB.prepare("SELECT * FROM anime_arena_players WHERE room_id=? AND telegram_user_id=? AND is_alive=1").bind(room.room_id,userId));
+ if(!player){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"این حرکت برای بازیکن تو نیست.",show_alert:true});return true;}
+ if(action!=="guard"){
+  const target=await first(env.DB.prepare("SELECT telegram_user_id FROM anime_arena_players WHERE room_id=? AND player_token=? AND is_alive=1").bind(room.room_id,targetToken));
+  if(!target||target.telegram_user_id===userId){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"هدف معتبر نیست.",show_alert:true});return true;}
+ }else if(targetToken!=="-"){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"حرکت دفاعی نامعتبر است.",show_alert:true});return true;}
+ const inserted=await run(env.DB.prepare(
+  "INSERT OR IGNORE INTO anime_arena_actions(room_id,round_no,telegram_user_id,action_code,target_token,request_id) " +
+  "SELECT ?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM anime_arena_rooms WHERE room_id=? AND status='selecting' AND round_no=? AND expires_at>?)"
+ ).bind(room.room_id,round,userId,action,action==="guard"?null:targetToken,String(q.id),room.room_id,round,dateUtc()));
+ if(!inserted.meta.changes){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"این نوبت بسته شده یا حرکتت قبلاً ثبت شده است.",show_alert:true});return true;}
+ await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"حرکت ثبت شد و مخفی می‌ماند."});
+ const counts=await first(env.DB.prepare("SELECT (SELECT COUNT(*) FROM anime_arena_players WHERE room_id=? AND is_alive=1) alive,(SELECT COUNT(*) FROM anime_arena_actions WHERE room_id=? AND round_no=?) locked")
+  .bind(room.room_id,room.room_id,round));
+ if(Number(counts?.locked||0)>=Number(counts?.alive||0)){
+  const claim=await run(env.DB.prepare("UPDATE anime_arena_rooms SET status='resolving',revision=revision+1,updated_at=? WHERE room_id=? AND status='selecting' AND round_no=?").bind(dateUtc(),room.room_id,round));
+  if(claim.meta.changes){
+   await telegramCall(env.TELEGRAM_BOT_TOKEN,"editMessageText",{chat_id:room.chat_id,message_id:Number(room.message_id),text:"⚡ همهٔ انتخاب‌ها قفل شدند.\n✦ ترتیب سرعت محاسبه می‌شود..."}).catch(()=>{});
+   await resolveArenaRoom(room.room_id,env);
+  }
+ }
+ await refreshArenaBoard(room.room_id,env);
+ return true;
+}
+
 async function groupCallback(q,env){
- if(!q?.message||!isGroupChat(q.message.chat)||!String(q.data||"").startsWith("sw4g_lang:"))return false;
- const chatId=String(q.message.chat.id),userId=String(q.from?.id||""),lang=String(q.data).slice(10);
+ if(!q?.message||!isGroupChat(q.message.chat))return false;
+ const data=String(q.data||"");
+ if(data.startsWith("sw4g_arena:")){
+  try{return await handleArenaCallback(q,env);}
+  catch{await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"خطا در ثبت حرکت؛ دوباره وضعیت آرنا را بررسی کن.",show_alert:true}).catch(()=>{});return true;}
+ }
+ if(!data.startsWith("sw4g_lang:"))return false;
+ const chatId=String(q.message.chat.id),userId=String(q.from?.id||""),lang=data.slice(10);
  if(!["fa","en"].includes(lang))return true;
  if(!(await groupOwner(chatId,userId,env))){await telegramCall(env.TELEGRAM_BOT_TOKEN,"answerCallbackQuery",{callback_query_id:q.id,text:"Only the group owner can change language.",show_alert:true});return true;}
  await run(env.DB.prepare("UPDATE telegram_group_settings SET language=?,owner_user_id=?,updated_at=? WHERE chat_id=?").bind(lang,userId,dateUtc(),chatId));
@@ -669,7 +948,11 @@ async function groupCommand(msg,command,env){
  if(command==="/accept")return await acceptAnimeGroupDuel(msg,chatId,userId,args,env,en);
  if(command==="/strike")return await strikeAnimeGroupDuel(msg,chatId,userId,args,env,en);
  if(command==="/battle")return await showAnimeGroupBattle(msg,chatId,userId,args,env,en);
- if(command==="/help"){await groupReply(chatId,en?"SW4G GROUP ARENA\\n/level · /daily · /profile\\n/summon · /collection · /upgrade\\n/techniques · /learn CODE · /techup CODE · /equip CODE SLOT\\n/clan create NAME · /clan join CODE · /clanwar CODE\\nReply to a player's message with /duel, then /accept CODE and /strike CODE.":"راهنمای آرنای گروهی SW4G\\n/level · /daily · /profile\\n/summon · /collection · /upgrade\\n/techniques · /learn کد · /techup کد · /equip کد خانه\\n/clan create نام · /clan join کد · /clanwar کد\\nروی پیام بازیکن ریپلای کن و /duel بزن؛ سپس /accept کد و /strike کد.",env);return true;}
+ if(command==="/arena"){if(args[0]){const room=await arenaRoomByCode(String(args[0]).toUpperCase(),chatId,env);if(!room){await groupReply(chatId,en?"Arena code not found in this group.":"کد آرنا در این گروه پیدا نشد.",env);return true;}await refreshArenaBoard(room.room_id,env);return true;}return await createGroupArena(msg,chatId,userId,env,en);}
+ if(command==="/join")return await joinGroupArena(msg,chatId,userId,args,env,en);
+ if(command==="/startarena")return await startGroupArena(msg,chatId,userId,args,env,en);
+ if(command==="/leavearena")return await leaveGroupArena(msg,chatId,userId,args,env,en);
+ if(command==="/help"){await groupReply(chatId,en?"SW4G GROUP ARENA\\n/arena · /join CODE · /startarena CODE · /leavearena CODE\\n/level · /daily · /profile · /summon\\n/upgrade · /techniques · /learn CODE · /techup CODE · /equip CODE SLOT\\n/clan create NAME · /clan join CODE · /clanwar CODE\\nFor a duel, reply to a player with /duel, then /accept CODE and /strike CODE.":"راهنمای آرنای گروهی SW4G\\n/arena · /join کد · /startarena کد · /leavearena کد\\n/level · /daily · /profile · /summon\\n/upgrade · /techniques · /learn کد · /techup کد · /equip کد خانه\\n/clan create نام · /clan join کد · /clanwar کد\\nبرای دوئل، روی پیام بازیکن /duel بزن؛ سپس /accept کد و /strike کد.",env);return true;}
  if(command==="/clan"){
   await ensure();const action=String(args[0]||"");
   if(action==="create"){
@@ -1144,5 +1427,8 @@ export default {
       if (e.message === "invalid_json") return fail("invalid_json",400);
       return fail("internal_error",500);
     }
+  },
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(sweepExpiredArenaRooms(env));
   }
 };
