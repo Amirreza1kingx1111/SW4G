@@ -65,3 +65,17 @@ Replace the scattered mini-game arcade surface with one flagship tactical, turn-
 - All active roster records are original SW4G IP; no unlicensed copyrighted character entries are presented as playable content.
 - Legacy mini-game UI is absent from the primary experience; unrelated backend routes/data remain untouched until reviewed.
 - Tests and type/syntax checks pass, and staging deploy is separately verified before any public claim.
+
+## Implementation stack revision — 2026-12-08
+This section supersedes the earlier generic architecture where it conflicts.
+
+- Frontend: Next.js 16.5.1 App Router, React 19.3.1, TypeScript.
+- Battle presentation: Phaser 3.90, using WebGL when available and Canvas fallback; low/balanced/high quality tiers.
+- Hosting: separate Cloudflare Pages project `sw4g-anime-arena-stage`, isolated from the existing `sw4g-store` storefront. It tracks only the `anime-arena-rebuild` preview branch; production deployments are disabled.
+- Pages Functions: `functions/api/health.js` and `functions/api/catalog.js` are the first backend endpoints.
+- Persistence: dedicated D1 database `sw4g-anime-arena-stage`; eight `arena_*` tables and ten original character records have been created. D1 is bound only to the Pages preview environment.
+- Static export: the current Next.js app is configured with `output: "export"` and Pages output directory `out`. Server-side Next.js features are not used in this first stage.
+- Planned storage: R2 for art/audio bundles only when assets exist. Durable Objects are reserved for coordinated multiplayer rooms later, not used for the single-player prototype.
+- Unity Essentials is an agent workflow plugin, not a Unity runtime or browser renderer. This repository is not a Unity project and no Unity Editor project is connected here. Unity 6 scenes/VFX can be developed separately only when a real Unity project workspace is available.
+
+The current playable front-end is a local prototype: the browser currently resolves combat locally. The D1 catalog and Pages API are established, but player sessions, server-authoritative battle resolution, progression persistence, and multiplayer are not yet implemented. Do not describe them as live.
