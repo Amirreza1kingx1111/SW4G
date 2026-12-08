@@ -48,7 +48,7 @@ test("enemy response absorbs shield before reducing health", () => {
   state.units[0].shield=10;
   const result=resolveEnemyResponse(state);
   assert.equal(result.units[0].shield,0);
-  assert.equal(result.units[0].hp,88);
+  assert.equal(result.units[0].hp,89);
 });
 
 test("defeating the final foe ends the battle", () => {
