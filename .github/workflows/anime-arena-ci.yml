@@ -1,0 +1,21 @@
+name: Anime Arena tactical CI
+on:
+  push:
+    branches:
+      - anime-arena-rebuild
+    paths:
+      - 'src/anime-tactical-combat.js'
+      - 'tests/anime-tactical-combat.test.js'
+      - '.github/workflows/anime-arena-ci.yml'
+permissions:
+  contents: read
+jobs:
+  tactical-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run tactical combat contract tests
+        run: node --test tests/anime-tactical-combat.test.js
