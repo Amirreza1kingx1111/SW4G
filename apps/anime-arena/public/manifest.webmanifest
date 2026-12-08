@@ -1,0 +1,11 @@
+{
+  "name": "SW4G ANIME ARENA",
+  "short_name": "SW4G ARENA",
+  "description": "Tactical anime-inspired RPG",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#090b10",
+  "theme_color": "#090b10",
+  "lang": "fa",
+  "dir": "rtl"
+}
