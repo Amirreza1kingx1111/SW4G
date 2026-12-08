@@ -59,3 +59,38 @@ Base: cloudflare-staging-integration
 - No accidental deletion of existing data, Telegram webhook routes, or production config.
 - Accessibility and performance on low-end Android.
 - No false claims of multiplayer, independent auth, or deployment.
+
+## Execution status and revised stack — 2026-12-08
+
+### Completed
+- Created isolated branch `anime-arena-rebuild`.
+- Added Next.js 16.5.1 / React 19.3.1 static-export app under `apps/anime-arena`.
+- Added Phaser 3.90 battle stage and a local tactical battle loop.
+- Added six original playable hero records and four original enemies/boss records to the dedicated arena data model.
+- Added six combat unit tests; they pass in GitHub Actions.
+- Fixed TypeScript test import configuration; the Next.js static build passes in GitHub Actions.
+- Created Cloudflare Pages project `sw4g-anime-arena-stage` connected to the isolated branch.
+- Created dedicated D1 database `sw4g-anime-arena-stage`, applied the initial schema and seeded ten original character records.
+- Bound D1 as `ARENA_DB` to Pages preview configuration only.
+- Added Pages Functions endpoints for database health and public original-character catalog.
+
+### Current verification state
+- GitHub Actions runs for the combat tests and Next.js static build have passed on the latest app code commits.
+- Cloudflare Pages preview build/deployment is in progress; do not claim the latest Functions-enabled preview is live until its deploy stage succeeds and the API endpoints are smoke-tested.
+- The earlier preview build for commit `20f9bfe6` completed successfully, but it predates the D1 binding and Functions files.
+
+### Next implementation tasks
+1. Confirm the latest Pages preview build and verify `/api/health` and `/api/catalog`.
+2. Add a privacy-minimal guest session with a server-issued, signed HttpOnly cookie. Do not accept a client-provided player ID as identity.
+3. Move combat resolution to a server module/Pages Function; validate action, target, energy, cooldown, turn sequence and idempotency on the server.
+4. Persist battle state and event log to D1; make reward application idempotent and fixed.
+5. Connect the client catalog and battle screen to the API; retain local sandbox only as an explicit offline demo.
+6. Add a second boss phase and status/element/lane tactics with focused tests.
+7. Add original character art assets and responsive visual effects; keep low-end mobile settings and reduced-motion support.
+8. Only after PvE is stable, evaluate Durable Objects for online room coordination.
+
+### Safety and release constraints
+- No licensed anime characters or unlicensed artwork.
+- No paid random summons, loot boxes, gambling, or pay-to-win mechanics.
+- No Telegram dependency for web sign-in.
+- No changes to the main SW4G storefront, production Worker, or old D1 databases.
