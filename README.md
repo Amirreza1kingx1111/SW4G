@@ -1,55 +1,50 @@
 # SW4G
 
-**SW4G** is an independent digital storefront project focused on presenting and delivering digital products through a Persian-first web experience, with Telegram integration.
+**SW4G** is an independent digital storefront project focused on a Persian-first web experience and Telegram integration.
 
-> **Project status:** In development. The storefront is not presented as a fully launched or production-verified service. The repository has an early user base (approximately two real users, as reported by the maintainer).
+> **Project status:** In development. The default `main` branch contains the storefront frontend and project documentation. The Cloudflare Worker backend and its migration/test workspace currently live on the separate `cloudflare-staging-integration` branch and have not been integrated into `main`.
 
-## What the project is
+## Product scope
 
-SW4G is intended to provide a unified place to discover digital products, view product information, contact support, and manage customer orders. The current interface includes:
+The intended storefront provides a place to discover digital products, view product information, contact support, and manage customer orders.
 
-- A Persian right-to-left storefront with an English language switch.
-- Product categories and catalog filtering.
+The current `main` branch includes:
+- Persian right-to-left storefront interface and English language-switch controls.
+- Product categories and catalog filtering UI.
 - Telegram Web App integration points.
 - Order and support-ticket interface elements.
 - PWA-related assets and responsive navigation.
-- A dark visual identity for the SW4G brand.
 
-Some interface elements are previews or integration points. Their presence in the frontend does **not** by itself mean that the related backend workflow is complete or production-ready.
+The presence of an interface element does **not** prove that its backend workflow is connected or production-ready.
 
-## Technology and infrastructure
+## Branch layout
 
-The repository contains a Cloudflare-oriented migration and deployment workspace, including Worker source, Wrangler configuration, D1 migration files, and automated validation scripts/workflows. Exact setup commands and required environment variables must be checked against the current configuration files before running or deploying the project.
+| Branch | Purpose | Status |
+| --- | --- | --- |
+| `main` | Storefront frontend and project documentation | Default branch |
+| `cloudflare-staging-integration` | Worker API, D1 migrations, Wrangler configs, validation scripts and tests | Separate staging integration branch; not yet integrated |
+| Other feature branches | Earlier experiments and focused changes | Review individually before reuse |
 
-The existing production deployment must not be replaced or migrated until the migration checks, data backup, restore procedure, and release gates have been verified.
+The staging integration branch is intentionally isolated. Do not assume its code or deployment configuration is available from a checkout of `main`.
 
-## Repository map
+## Cloudflare integration
 
-| Path | Purpose |
-| --- | --- |
-| `public/` | Storefront interface and static assets |
-| `src/` | Server-side application code |
-| `migrations-cloudflare/` | Cloudflare D1 schema migrations |
-| `scripts/` | Validation and migration checks |
-| `.github/workflows/` | CI and deployment workflows |
-| `docs/` | Project, operations, and contributor documentation |
+The Cloudflare implementation and its setup notes are available on the [staging integration branch](https://github.com/Amirreza1kingx1111/SW4G/tree/cloudflare-staging-integration), including [CLOUDFLARE-MIGRATION.md](https://github.com/Amirreza1kingx1111/SW4G/blob/cloudflare-staging-integration/CLOUDFLARE-MIGRATION.md).
 
-Some game/arena-related modules and experiments are also present in the repository. Treat them as separate development scope until their relationship to the storefront and their release status are explicitly documented.
+The integration branch has a separate Worker and D1 staging configuration. It must not be treated as production-ready. Backups, restoration, authentication, payment lifecycle, migration compatibility, and staging acceptance remain release gates.
 
-## Development status
+## Documentation
 
-The project is under active development and requires further verification before a public production launch. Contributors should distinguish between UI that is implemented, backend workflows that are connected and tested, staging-only infrastructure, and features that are planned or incomplete.
+- [Project status](docs/PROJECT_STATUS.md)
+- [Architecture and branch boundaries](docs/ARCHITECTURE.md)
+- [Roadmap](docs/ROADMAP.md)
+- [Contributing](CONTRIBUTING.md)
+- [Security policy](SECURITY.md)
 
-See [Project status](docs/PROJECT_STATUS.md), [Architecture notes](docs/ARCHITECTURE.md), and the [Roadmap](docs/ROADMAP.md).
+## Open-source status
 
-## Contributing
+No license is currently declared in this repository. Until the project owner selects and adds a license, all rights remain reserved by default; do not assume the code is licensed for reuse, modification, or redistribution.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a change. For security-sensitive reports, follow [SECURITY.md](SECURITY.md).
+## Development and release safety
 
-## Deployment safety
-
-Do not deploy to production, apply database migrations to a production database, or change production secrets based only on a local test. Follow the repository's current release-gate documentation and verify backups and restoration before any migration.
-
-## License
-
-No license grant is stated in this repository documentation. Unless a license file is added by the project owner, do not assume that the source code may be redistributed, modified, or used under an open-source license.
+Do not deploy to production, apply remote database migrations, or change production credentials based only on a local test or a staging branch. Integrate changes through reviewed pull requests, run the required checks on the final merge candidate, verify backups and restoration, and document rollback steps before any production migration.
