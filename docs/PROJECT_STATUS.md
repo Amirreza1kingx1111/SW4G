@@ -14,13 +14,21 @@
 - Telegram Web App integration points.
 - Order and support UI entry points.
 - Project and contributor documentation.
-
-The Worker backend, Wrangler configuration, D1 migrations, automated tests, and Cloudflare workflows are not present on the current `main` revision.
+- Storefront validation workflow for frontend syntax and required PWA assets.
 
 ### Separate branch: cloudflare-staging-integration
 This branch contains a Cloudflare Worker implementation, D1 migrations, Wrangler staging configuration, validation scripts, tests, and staging workflows. It is not yet integrated into `main`.
 
-The two branches have diverged (125 commits ahead and 11 behind at the time of this update). A bulk merge is not approved. Review and test changes through a deliberate integration pull request.
+The branches currently diverge: `cloudflare-staging-integration` is **129 commits ahead and 17 commits behind** `main` (comparison checked 2026-12-30). A bulk merge is not approved. Review and test changes through a deliberate integration plan and narrowly scoped pull requests.
+
+## Automated validation evidence
+
+For commit `fda20a7ddb26700bec275f7b87c1527b4954531e`, the latest retrieved push-triggered GitHub Actions runs reported:
+
+- `SW4G contract checks`: completed successfully.
+- `SW4G staging validation`: completed successfully.
+
+These results establish that the corresponding automated checks passed for that commit. They do **not** establish that the Worker was deployed, that remote D1 migrations were applied, or that production workflows are ready.
 
 ## Not confirmed as production-ready
 
@@ -38,7 +46,8 @@ The two branches have diverged (125 commits ahead and 11 behind at the time of t
 
 - [ ] Reconcile the default branch with the staging integration branch.
 - [ ] Review open pull requests and their target branches.
-- [ ] Run all automated checks on the final integration candidate.
+- [x] Run the contract and staging validation workflows for the recorded commit.
+- [ ] Run all required automated checks on the final integration candidate.
 - [ ] Verify storefront flows in an isolated staging environment.
 - [ ] Verify authentication and authorization.
 - [ ] Test order and payment flows using safe test credentials.
