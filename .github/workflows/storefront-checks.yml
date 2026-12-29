@@ -1,0 +1,33 @@
+name: SW4G storefront checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sw4g-storefront-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  storefront:
+    name: Validate storefront assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check storefront JavaScript syntax
+        run: |
+          node --check public/app.js
+          node --check public/admin.js
+      - name: Verify PWA and storefront assets
+        run: node scripts/verify-storefront.mjs
