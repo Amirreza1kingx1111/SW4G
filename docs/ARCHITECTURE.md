@@ -1,32 +1,57 @@
-# Architecture notes
+# Architecture and branch boundaries
 
-This is a high-level map of the SW4G repository, not a substitute for inspecting current source and deployment configuration.
+This document distinguishes the code currently present on the default branch from the separate Cloudflare integration work. It is not a claim that the full system has been integrated or deployed.
 
-## Storefront
+## Default branch: main
 
-The `public/` directory contains the browser-facing storefront. The visible entry page is `public/index.html`. It is Persian-first and uses right-to-left layout, with an English language-switch control.
+The default `main` branch contains the browser-facing storefront in `public/`, including `public/index.html`. The interface is Persian-first, uses right-to-left layout, and includes catalog, order-entry, support, Telegram, and PWA-oriented UI elements.
 
-The page includes catalog/category navigation, order entry points, support-ticket UI, Telegram links, and PWA-related references. Each UI flow must be traced to its backend handler before it is considered complete.
+At the current revision, the following backend implementation files are **not present on main**:
+- `package.json`
+- `src/index.js`
+- `wrangler.jsonc`
+- `wrangler.staging.jsonc`
+- `migrations-cloudflare/`
+- Cloudflare validation and deployment workflows
 
-## Server application
+Do not run Worker setup or deployment commands from a checkout of `main` and expect them to work.
 
-The migration work identifies `src/index.js` as the Worker application entry point. Confirm the current route list, request validation, and authentication behavior directly in source before changing or documenting individual endpoints.
+## Cloudflare staging integration branch
 
-## Data layer
+The separate `cloudflare-staging-integration` branch contains the Cloudflare Worker and migration workspace:
+- `src/index.js`: Worker request handler and API routes.
+- `src/anime-combat.js` and `src/anime-group-arena.js`: game/arena logic.
+- `public/`: storefront and additional web interfaces.
+- `migrations-cloudflare/`: ordered D1 schema migrations.
+- `wrangler.staging.jsonc`: isolated staging Worker and D1 configuration.
+- `wrangler.bot.jsonc`: separate bot configuration.
+- `scripts/`: contract and migration validation.
+- `tests/`: Node test suite.
+- `.github/workflows/`: validation and manually triggered staging workflows.
 
-The repository contains SQL migration files under `migrations-cloudflare/` for the Cloudflare D1 migration path. Apply migrations in their intended order and only to the intended environment. Staging and production databases must remain separate.
+Consult [CLOUDFLARE-MIGRATION.md](../blob/cloudflare-staging-integration/CLOUDFLARE-MIGRATION.md) and [staging release gates](../blob/cloudflare-staging-integration/docs/operations/staging-release-gates.md) on that branch before any staging operation.
 
-## Cloudflare and automation
+## Integration status
 
-Wrangler configuration files and GitHub Actions workflows support the Cloudflare migration and deployment process. Verify the account, Worker, database binding, environment, and branch settings before running deployment commands.
+The staging branch and `main` have diverged. The staging branch is ahead by 125 commits and behind by 11 commits relative to `main` at the time this document was updated. This is not a safe basis for an unreviewed bulk merge.
 
-## Security and operational boundaries
+The open pull requests must be reviewed individually. Merged PRs into the staging branch do not imply that their changes are present in `main`.
 
-- Keep staging and production resources separate.
-- Never commit API keys, bot tokens, database credentials, or customer data.
-- Do not treat frontend visibility as proof of backend authorization.
-- Validate Telegram Web App data on the server.
-- Make database changes through reviewed, ordered migrations.
-- Maintain a tested backup and restore path before production data changes.
+## Data and deployment boundaries
 
-Update this document with exact source paths, data flows, authentication boundaries, and deployment environments as they are verified. Do not guess endpoint names or environment variables.
+The staging configuration identifies a separate Cloudflare D1 database and Worker. Do not mix the staging D1 migration history with any existing production database or legacy PostgreSQL system. Verify the target account, resource IDs, secrets, and environment before running any remote command.
+
+No production deployment or production migration is authorized by this document.
+
+## Security and operations
+
+- Validate Telegram Web App authentication data server-side.
+- Enforce authorization on every privileged operation.
+- Verify payment callbacks and order state transitions server-side.
+- Keep secrets out of source control and logs.
+- Use additive, ordered migrations.
+- Back up data and test restoration before migration.
+- Keep staging and production credentials and resources separate.
+- Require passing tests and explicit review before integration or release.
+
+Update this document only when the corresponding code, tests, and environment have been verified.
