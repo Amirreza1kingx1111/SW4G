@@ -1281,7 +1281,7 @@ async function webhook(request, env) {
         if (!Number.isSafeInteger(Number(sender.id))) throw new Error("telegram_sender_invalid");
         const user={id:String(sender.id),username:typeof sender.username==="string"?sender.username:null,firstName:typeof sender.first_name==="string"?sender.first_name:"",lastName:typeof sender.last_name==="string"?sender.last_name:""};
         await ensureGameProfile(user,env);
-        const owned=await rows(env.DB.prepare("SELECT c.character_name_fa,c.anime_title_fa,c.rarity FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id WHERE o.telegram_user_id=? ORDER BY o.acquired_at DESC LIMIT 25").bind(user.id));
+        const owned=await rows(env.DB.prepare("SELECT c.character_id,c.character_name_fa,c.anime_title_fa,c.rarity FROM anime_character_ownership o JOIN anime_character_catalog c ON c.character_id=o.character_id WHERE o.telegram_user_id=? ORDER BY o.acquired_at DESC LIMIT 25").bind(user.id));
         const lines=owned.length?owned.map((c,i)=>(i+1)+". "+c.character_name_fa+" ["+c.rarity.toUpperCase()+"] · "+c.character_id):["هنوز کاراکتری نداری. با /summon اولین کاراکترت را دریافت کن."];
         await telegramCall(env.TELEGRAM_BOT_TOKEN,"sendMessage",{chat_id:msg.chat.id,text:"📚 کلکسیون SW4G\n\n"+lines.join("\n")+"\n\nمجموع: "+owned.length+" / 16"});
       }
