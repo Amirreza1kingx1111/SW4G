@@ -45,3 +45,8 @@ test("Mini App does not grant ownership locally and respects one free daily summ
   assert.match(client, /summoned_today/);
   assert.doesNotMatch(client, /INSERT INTO|UPDATE token_wallets|localStorage/);
 });
+
+test("Telegram collection command selects every field it renders", () => {
+  assert.match(webhook, /SELECT c\\.character_id,c\\.character_name_fa,c\\.anime_title_fa,c\\.rarity FROM anime_character_ownership/);
+  assert.match(webhook, /c\\.character_id\\)/);
+});
