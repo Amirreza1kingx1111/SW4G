@@ -33,9 +33,11 @@ Consult [CLOUDFLARE-MIGRATION.md](../blob/cloudflare-staging-integration/CLOUDFL
 
 ## Integration status
 
-The staging branch and `main` have diverged. The staging branch is ahead by 125 commits and behind by 11 commits relative to `main` at the time this document was updated. This is not a safe basis for an unreviewed bulk merge.
+The branches are currently diverged: `cloudflare-staging-integration` is **129 commits ahead and 17 commits behind** `main` (comparison checked 2026-12-30). This is not a safe basis for an unreviewed bulk merge.
 
 The open pull requests must be reviewed individually. Merged PRs into the staging branch do not imply that their changes are present in `main`.
+
+The push-triggered `SW4G contract checks` and `SW4G staging validation` workflows completed successfully for commit `fda20a7ddb26700bec275f7b87c1527b4954531e`. These automated results do not prove that remote resources were changed or that production deployment is ready.
 
 ## Data and deployment boundaries
 
