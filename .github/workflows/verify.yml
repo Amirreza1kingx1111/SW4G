@@ -2,9 +2,9 @@ name: SW4G contract checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, cloudflare-staging-integration]
   pull_request:
-    branches: [main]
+    branches: [main, cloudflare-staging-integration]
 
 permissions:
   contents: read
