@@ -47,6 +47,6 @@ test("Mini App does not grant ownership locally and respects one free daily summ
 });
 
 test("Telegram collection command selects every field it renders", () => {
-  assert.match(webhook, /SELECT c\\.character_id,c\\.character_name_fa,c\\.anime_title_fa,c\\.rarity FROM anime_character_ownership/);
-  assert.match(webhook, /c\\.character_id\\)/);
+  assert.match(webhook, /SELECT c\.character_id,c\.character_name_fa,c\.anime_title_fa,c\.rarity FROM anime_character_ownership/);
+  assert.match(webhook, /\+c\.character_id\)/);
 });
